@@ -766,7 +766,7 @@ jobs:
           mkdir -p app/src/main/assets/www
           cp ../index.html app/src/main/assets/www/index.html
           python3 patch_html.py
-          python3 baixar_bibliotecas_offline.py
+          python3 baixar_bibliotecas_offline.py || echo "Download offline falhou, seguindo sem ele"
       - name: Compilar APK
         working-directory: proj
         run: gradle assembleDebug --no-daemon
