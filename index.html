@@ -1,0 +1,3362 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#b91c35">
+<title>Xadrez contra IA — Edição Rubi Obsidian</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#09090d;
+  --panel:#13141c;
+  --panel2:#1b1c26;
+  --line:#2e303e;
+  --red:#b91c35;
+  --red2:#ef233c;
+  --ruby-glow:#ff2a4b;
+  --text:#f8f5f6;
+  --muted:#b8b3bf;
+}
+*{box-sizing:border-box}
+html,body{
+  margin:0;
+  padding:0;
+  min-height:100vh;
+  background:#09090d;
+  background:radial-gradient(ellipse at top,#2a0d16 0%,#0f0f15 48%,#08080c 100%);
+  color:var(--text);
+  font:14.5px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+body{
+  display:flex;
+  justify-content:center;
+  padding:14px;
+}
+main{width:min(96vw,740px)}
+
+header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+  margin-bottom:8px;
+}
+h1{
+  font-size:22px;
+  letter-spacing:.3px;
+  margin:0 0 2px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.logo{
+  color:var(--ruby-glow);
+  text-shadow:0 0 18px rgba(239,35,60,.65);
+  font-size:25px;
+}
+.sub{color:var(--muted);font-size:12px}
+
+.toolbar-top{
+  display:flex;
+  gap:6px;
+  flex-wrap:wrap;
+  align-items:center;
+}
+.panel{
+  background:linear-gradient(155deg,#181923,#12131a);
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:12px;
+  margin:9px 0;
+  box-shadow:0 10px 28px rgba(0,0,0,.45);
+}
+.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+label{display:flex;align-items:center;gap:6px;color:#e5dfe5;font-size:13px;font-weight:500}
+button,select,input{
+  background:#232533;
+  color:#fff;
+  border:1px solid #414356;
+  border-radius:9px;
+  padding:7.5px 11px;
+  font-size:12.5px;
+  transition:background .15s,border-color .15s,transform .12s,box-shadow .15s;
+}
+button,select{cursor:pointer}
+button:hover:not(:disabled){background:#342630;border-color:#ef233c}
+button:active:not(:disabled){transform:scale(.97)}
+button:disabled{opacity:.4;cursor:not-allowed}
+.primary{
+  background:linear-gradient(135deg,#9b1126,#e11d38);
+  border-color:#ff4d67;
+  font-weight:700;
+  box-shadow:0 4px 14px rgba(225,29,56,.3);
+}
+.primary:hover:not(:disabled){background:linear-gradient(135deg,#b5142d,#f42b47)}
+.install-btn{
+  background:linear-gradient(135deg,#7c1d24,#b91c35);
+  border-color:#fb7185;
+  font-weight:700;
+}
+select{padding-right:24px}
+
+.active-toggle{
+  background:linear-gradient(135deg,#0f766e,#0d9488) !important;
+  border-color:#2dd4bf !important;
+  color:#f0fdfa !important;
+  font-weight:650;
+  box-shadow:0 0 12px rgba(20,184,166,.3);
+}
+.btn-mic-listening{
+  background:linear-gradient(135deg,#b91c35,#e11d48) !important;
+  border-color:#fda4af !important;
+  color:#fff !important;
+  font-weight:700;
+  animation:micPulse 1.3s infinite;
+}
+@keyframes micPulse{
+  0%,100%{box-shadow:0 0 0 0 rgba(244,63,94,.45)}
+  50%{box-shadow:0 0 0 7px rgba(244,63,94,0)}
+}
+
+/* =========================================================================
+   4 AVALIADORES EM TEMPO REAL ACIMA DO TABULEIRO
+   ========================================================================= */
+.evaluators-grid{
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:8px;
+  margin-top:10px;
+}
+.eval-card{
+  background:#0e0f15;
+  border:1px solid #2c2e3d;
+  border-radius:10px;
+  padding:8px 10px;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  gap:3px;
+  transition:border-color .2s,transform .2s;
+}
+.eval-card:hover{
+  border-color:#b91c35;
+}
+.eval-card-head{
+  font-size:10.5px;
+  text-transform:uppercase;
+  letter-spacing:.55px;
+  color:var(--muted);
+  font-weight:700;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:4px;
+}
+.eval-card-val{
+  font-size:16px;
+  font-weight:800;
+  color:#fff;
+  letter-spacing:.2px;
+  font-variant-numeric:tabular-nums;
+}
+.eval-card-sub{
+  font-size:11px;
+  color:#cbd5e1;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+
+/* Barra de Probabilidade Brancas vs Pretas (Avaliador 4) */
+.wdl-bar-wrap{
+  margin-top:9px;
+  background:#0c0d12;
+  border:1px solid #353749;
+  border-radius:999px;
+  height:20px;
+  overflow:hidden;
+  display:flex;
+  position:relative;
+  box-shadow:inset 0 2px 5px rgba(0,0,0,.6);
+}
+.wdl-white{
+  background:linear-gradient(90deg,#ffffff,#e2e8f0);
+  color:#0f172a;
+  height:100%;
+  width:50%;
+  transition:width .45s cubic-bezier(.22,1,.36,1);
+  display:flex;
+  align-items:center;
+  padding-left:9px;
+  font-size:11px;
+  font-weight:800;
+  white-space:nowrap;
+  overflow:hidden;
+}
+.wdl-black{
+  background:linear-gradient(90deg,#1e1b24,#09090d);
+  color:#f8fafc;
+  height:100%;
+  flex:1;
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  padding-right:9px;
+  font-size:11px;
+  font-weight:800;
+  white-space:nowrap;
+  overflow:hidden;
+}
+.wdl-mid-tick{
+  position:absolute;
+  left:50%;
+  top:0;
+  bottom:0;
+  width:2px;
+  background:#ef233c;
+  opacity:.85;
+  transform:translateX(-50%);
+  pointer-events:none;
+}
+
+/* Barra de Voz e Comando Rápido */
+.voice-box{
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  background:#0e0f15;
+  border:1px solid #2b2d3c;
+  border-radius:10px;
+  padding:8px 10px;
+  margin-top:9px;
+  font-size:12px;
+}
+.voice-top-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.voice-feed{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  color:#e2e8f0;
+  flex:1;
+  min-width:180px;
+}
+.mic-dot{
+  width:9px;
+  height:9px;
+  border-radius:50%;
+  background:#52525b;
+  flex-shrink:0;
+}
+.mic-dot.active{
+  background:#22c55e;
+  box-shadow:0 0 8px #22c55e;
+  animation:blinkDot 1s infinite;
+}
+.mic-dot.paused{background:#f59e0b}
+.mic-dot.error{background:#ef4444}
+@keyframes blinkDot{
+  0%,100%{opacity:1}
+  50%{opacity:.35}
+}
+#voiceTranscript{
+  font-style:italic;
+  color:#67e8f9;
+}
+.voice-input-row{
+  display:flex;
+  gap:6px;
+}
+.voice-input-row input{
+  flex:1;
+  background:#171923;
+  border-color:#36394c;
+  padding:7px 10px;
+  font-size:12.5px;
+}
+.voice-input-row input:focus{
+  outline:none;
+  border-color:#ef233c;
+}
+.file-warning{
+  background:#341512;
+  border:1px solid #ea580c;
+  color:#fed7aa;
+  border-radius:8px;
+  padding:6px 9px;
+  font-size:11.5px;
+  line-height:1.4;
+}
+
+#status{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+  min-height:28px;
+}
+#statusText{font-weight:700;font-size:14px}
+.badges-top{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pill{
+  font-size:11px;
+  border:1px solid #6b2133;
+  background:#281119;
+  color:#fda4af;
+  border-radius:999px;
+  padding:3.5px 9px;
+  font-weight:600;
+}
+.pill.ai-premove{
+  border-color:#d97706;
+  background:#3b2313;
+  color:#fcd34d;
+  animation:pulsePremove 1.4s infinite;
+}
+.pill.user-premove{
+  border-color:#0891b2;
+  background:#112e38;
+  color:#67e8f9;
+}
+@keyframes pulsePremove{
+  0%,100%{opacity:1}
+  50%{opacity:.65}
+}
+
+/* =========================================================================
+   TABULEIRO PRETO E VERMELHO + OVERLAY SVG DE SETAS DINÂMICAS
+   ========================================================================= */
+.board-shell{
+  padding:9px;
+  background:linear-gradient(145deg,#3d0c17,#10090d);
+  border:1.5px solid #88132a;
+  border-radius:14px;
+  box-shadow:0 18px 42px rgba(0,0,0,.75), 0 0 28px rgba(185,28,53,.18);
+  position:relative;
+}
+.board-stage{
+  position:relative;
+  width:100%;
+  aspect-ratio:1;
+  border:2px solid #09070a;
+  border-radius:6px;
+  overflow:hidden;
+}
+#board{
+  display:grid;
+  grid-template-columns:repeat(8,1fr);
+  width:100%;
+  height:100%;
+  touch-action:none;
+}
+#arrowLayer{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  pointer-events:none;
+  z-index:4;
+}
+
+.square{
+  border:0;
+  border-radius:0;
+  padding:0;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  aspect-ratio:1;
+  position:relative;
+  user-select:none;
+  -webkit-user-select:none;
+  overflow:hidden;
+  transition:filter .12s ease, background-color .15s ease;
+}
+/* Esquema Preto (Obsidiana) e Vermelho (Rubi) */
+.square.light{
+  background:linear-gradient(145deg,#dc263e,#b91c32);
+}
+.square.dark{
+  background:linear-gradient(145deg,#1d1c24,#111016);
+}
+.square:hover{filter:brightness(1.1)}
+.square.selected{
+  box-shadow:inset 0 0 0 4px #ffd166, inset 0 0 16px rgba(255,209,102,.35);
+}
+.square.last-from{
+  box-shadow:inset 0 0 0 3px rgba(251,191,36,.75);
+}
+.square.last-to{
+  box-shadow:inset 0 0 0 4px rgba(253,224,71,.9);
+}
+.square.dragging-origin .piece-svg{opacity:.28}
+
+.square.premove-from{
+  background-image:linear-gradient(135deg,rgba(6,182,212,.45),rgba(2,132,199,.55)) !important;
+  box-shadow:inset 0 0 0 4px #22d3ee !important;
+}
+.square.premove-to{
+  background-image:linear-gradient(135deg,rgba(6,182,212,.55),rgba(2,132,199,.65)) !important;
+  box-shadow:inset 0 0 0 4px #67e8f9 !important;
+}
+.square.ai-premove-sq{
+  box-shadow:inset 0 0 0 3px rgba(245,158,11,.85);
+}
+
+.square.target:after{
+  content:"";
+  position:absolute;
+  width:26%;
+  height:26%;
+  border-radius:50%;
+  background:rgba(255,224,102,.9);
+  box-shadow:0 2px 6px rgba(0,0,0,.65);
+  pointer-events:none;
+  z-index:2;
+  animation:dotPop .16s ease-out;
+}
+.square.premove-target:after{
+  content:"";
+  position:absolute;
+  width:26%;
+  height:26%;
+  border-radius:50%;
+  background:rgba(34,211,238,.9);
+  box-shadow:0 2px 6px rgba(0,0,0,.65);
+  pointer-events:none;
+  z-index:2;
+}
+.square.capture:after{
+  content:"";
+  position:absolute;
+  inset:5px;
+  border:4px solid rgba(255,224,102,.92);
+  border-radius:50%;
+  box-shadow:0 0 8px rgba(0,0,0,.5);
+  pointer-events:none;
+  z-index:2;
+  animation:dotPop .16s ease-out;
+}
+@keyframes dotPop{
+  from{transform:scale(.4);opacity:0}
+  to{transform:scale(1);opacity:1}
+}
+
+/* Peças SVG Staunton Detalhadas e Animação de Pouso */
+.piece-svg{
+  width:82%;
+  height:82%;
+  pointer-events:none;
+  position:relative;
+  z-index:1;
+  filter:drop-shadow(0 3px 4px rgba(0,0,0,.72));
+  transition:transform .16s cubic-bezier(.22,1,.36,1);
+}
+.square:hover .piece-svg{
+  transform:translateY(-1.5px) scale(1.03);
+}
+.piece-land{
+  animation:pieceLand .32s cubic-bezier(.18,1.35,.4,1);
+}
+@keyframes pieceLand{
+  0%{transform:scale(1.24) translateY(-6px);filter:drop-shadow(0 10px 10px rgba(0,0,0,.85))}
+  65%{transform:scale(.95) translateY(1px)}
+  100%{transform:scale(1) translateY(0)}
+}
+
+.square .coord{
+  position:absolute;
+  font:800 9.5px system-ui,sans-serif;
+  pointer-events:none;
+  z-index:2;
+}
+.square.light .coord{color:rgba(15,10,14,.78)}
+.square.dark .coord{color:rgba(255,225,230,.75)}
+.coord.file{bottom:2px;right:4px}
+.coord.rank{top:2px;left:4px}
+
+.grade-badge{
+  position:absolute;
+  top:2px;
+  right:2px;
+  min-width:20px;
+  height:19px;
+  padding:0 4px;
+  border-radius:999px;
+  font:800 10px/19px system-ui,sans-serif;
+  text-align:center;
+  color:#fff;
+  box-shadow:0 2px 6px #000b,0 0 0 1.5px #101116;
+  z-index:5;
+  pointer-events:none !important;
+  animation:popBadge .24s cubic-bezier(.2,1.4,.4,1);
+}
+@keyframes popBadge{
+  from{transform:scale(.4);opacity:0}
+  to{transform:scale(1);opacity:1}
+}
+.g-10{background:linear-gradient(135deg,#06b6d4,#0284c7)}
+.g-9{background:linear-gradient(135deg,#10b981,#059669)}
+.g-8{background:linear-gradient(135deg,#22c55e,#16a34a)}
+.g-7{background:linear-gradient(135deg,#84cc16,#65a30d)}
+.g-5{background:linear-gradient(135deg,#a855f7,#7e22ce)}
+.g-6,.g-4{background:linear-gradient(135deg,#eab308,#ca8a04);color:#141414}
+.g-3,.g-2{background:linear-gradient(135deg,#f97316,#ea580c)}
+.g-1{background:linear-gradient(135deg,#ef4444,#b91c1c)}
+
+/* Painel Poético da IA */
+.poem-panel{
+  background:linear-gradient(145deg,#221119,#14141c);
+  border:1px solid #6b2135;
+  border-radius:14px;
+  padding:12px 14px;
+  margin:9px 0;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  box-shadow:0 8px 24px rgba(0,0,0,.45);
+}
+.ai-avatar{
+  width:46px;
+  height:46px;
+  border-radius:50%;
+  background:radial-gradient(circle at 30% 30%,#ff3b5c,#7a1126);
+  border:2px solid #fda4af;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:22px;
+  flex-shrink:0;
+  box-shadow:0 0 15px rgba(225,29,72,.35);
+  transition:transform .2s;
+}
+.ai-avatar.speaking{
+  animation:avatarTalk .42s infinite alternate;
+  box-shadow:0 0 24px rgba(251,113,133,.8);
+}
+@keyframes avatarTalk{
+  from{transform:scale(1)}
+  to{transform:scale(1.1)}
+}
+.poem-content{flex:1;min-width:0}
+.poem-title{
+  font-size:11px;
+  text-transform:uppercase;
+  letter-spacing:.7px;
+  color:#fda4af;
+  font-weight:700;
+  margin-bottom:3px;
+}
+.poem-verse{
+  font-size:13.5px;
+  line-height:1.45;
+  color:#fff1f2;
+  font-style:italic;
+}
+
+.row-between{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.small{font-size:12px;color:var(--muted);line-height:1.5}
+
+#moves{
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+  max-height:92px;
+  overflow-y:auto;
+  margin-top:6px;
+}
+.move-chip{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  background:#1d1f2b;
+  border:1px solid #353849;
+  border-radius:7px;
+  padding:2.5px 6px;
+  font-size:11px;
+  color:#f1f5f9;
+}
+.chip-dot{
+  display:inline-block;
+  min-width:15px;
+  height:15px;
+  line-height:15px;
+  border-radius:999px;
+  text-align:center;
+  font-weight:800;
+  font-size:9px;
+  color:#fff;
+  padding:0 3px;
+}
+
+#thinking{
+  height:4px;
+  background:#28232d;
+  border-radius:99px;
+  overflow:hidden;
+  margin-top:7px;
+}
+#thinking>i{
+  display:block;
+  width:35%;
+  height:100%;
+  background:linear-gradient(90deg,#b91c35,#ff3b5c);
+  animation:thinking 1s ease-in-out infinite alternate;
+}
+@keyframes thinking{
+  from{transform:translateX(-80%)}
+  to{transform:translateX(260%)}
+}
+
+.legend{
+  display:flex;
+  flex-wrap:wrap;
+  gap:7px;
+  margin-top:8px;
+  font-size:11px;
+  color:var(--muted);
+}
+.legend span{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+}
+
+.footer{margin:10px 2px;color:#a8a2b2;font-size:11.5px;line-height:1.45}
+#promo button{font-size:24px;padding:5px 14px;margin-left:6px}
+
+.drag-ghost{
+  position:fixed;
+  pointer-events:none !important;
+  z-index:9999;
+  width:56px;
+  height:56px;
+  transform:translate(-50%,-50%) scale(1.15);
+  filter:drop-shadow(0 10px 14px rgba(0,0,0,.85));
+  will-change:left,top;
+}
+
+/* Widget Flutuante Arrastável (Fallback do Picture-in-Picture) */
+.pip-fallback{
+  position:fixed;
+  bottom:16px;
+  right:16px;
+  width:325px;
+  max-width:92vw;
+  background:linear-gradient(145deg,#24121b,#12131b);
+  border:1.5px solid #e11d48;
+  border-radius:14px;
+  padding:12px;
+  z-index:9500;
+  box-shadow:0 18px 42px rgba(0,0,0,.85);
+}
+.pip-fallback-head{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin-bottom:8px;
+  font-size:12px;
+  font-weight:700;
+  color:#fda4af;
+  cursor:grab;
+  user-select:none;
+}
+.pip-chat-log{
+  background:#0e1017;
+  border:1px solid #303344;
+  border-radius:8px;
+  padding:6px 8px;
+  max-height:84px;
+  overflow-y:auto;
+  font-size:11.5px;
+  margin:8px 0;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+
+/* Animação fluida das setas SVG */
+.arrow-anim{
+  stroke-dasharray:600;
+  stroke-dashoffset:600;
+  animation:drawArrow .38s cubic-bezier(.22,1,.36,1) forwards;
+}
+@keyframes drawArrow{
+  to{stroke-dashoffset:0}
+}
+
+@media(max-width:620px){
+  .evaluators-grid{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:480px){
+  body{padding:9px}
+  .panel{padding:10px}
+  .controls button,.toolbar-top button{flex:1}
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1><span class="logo">♛</span> Xadrez contra IA</h1>
+      <div class="sub">EDIÇÃO RUBI OBSIDIAN · Stockfish 19 · 4 Avaliadores · Voz Neural · Setas Táticas</div>
+    </div>
+    <div class="toolbar-top" role="group" aria-label="Controles Avançados">
+      <button type="button" id="installAppBtn" class="install-btn" title="Instalar como aplicativo">📲 Instalar App</button>
+      <button type="button" id="toggleArrowsBtn" class="active-toggle" title="Mostrar ou ocultar setas dinâmicas no tabuleiro">🏹 Setas: ON</button>
+      <button type="button" id="toggleAiPremove" class="active-toggle" title="Ativar ou desativar o premove tático de recaptura da IA">⚡ Premove IA: ON</button>
+      <button type="button" id="pipBtn" title="Abrir janela flutuante de conversa com a IA">🖼️ PiP</button>
+      <button type="button" id="micToggleBtn" title="Manter microfone ouvindo suas jogadas em pt-BR">🎙️ Meu Áudio: OFF</button>
+      <button type="button" id="aiVoiceToggleBtn" class="active-toggle" title="Ligar ou desligar a fala da IA">🗣️ Voz IA: ON</button>
+      <button type="button" id="muteBtn" class="active-toggle" title="Ligar ou desligar efeitos sonoros">🔊 Sons: ON</button>
+    </div>
+  </header>
+
+  <section class="panel controls">
+    <label>Você joga de
+      <select id="color">
+        <option value="w">Brancas</option>
+        <option value="b">Pretas</option>
+      </select>
+    </label>
+    <label>Força da IA
+      <select id="depth">
+        <option value="quick">Rápida · 1800</option>
+        <option value="strong">Forte · 2300</option>
+        <option value="master" selected>Mestre · 2900</option>
+        <option value="gm">Grão-Mestre Máximo · 3200</option>
+      </select>
+    </label>
+    <button type="button" class="primary" id="new">Nova partida</button>
+    <button type="button" id="undo">Desfazer</button>
+    <button type="button" id="clearPremove" hidden>Cancelar Premove</button>
+  </section>
+
+  <!-- PAINEL DE STATUS + 4 AVALIADORES ACIMA DO TABULEIRO -->
+  <section class="panel">
+    <div id="status">
+      <span id="statusText">Preparando partida…</span>
+      <div class="badges-top">
+        <span class="pill ai-premove" id="aiPremovePill" hidden>⚡ IA armou premove de recaptura</span>
+        <span class="pill user-premove" id="userPremovePill" hidden>Premove ativo</span>
+        <span class="pill" id="engineStats">Iniciando motor…</span>
+      </div>
+    </div>
+    <div id="thinking" hidden><i></i></div>
+
+    <!-- 4 AVALIADORES DETALHADOS -->
+    <div class="evaluators-grid" aria-label="Quatro Avaliadores da Posição">
+      <!-- 1. Avaliador da Posição Atual -->
+      <div class="eval-card" title="Avaliação da posição atual no tabuleiro (material, centro e estrutura)">
+        <div class="eval-card-head"><span>1 · Posição Atual</span><span>📍</span></div>
+        <div class="eval-card-val" id="evalCurrentVal">0.00</div>
+        <div class="eval-card-sub" id="evalCurrentSub">Equilíbrio inicial</div>
+      </div>
+
+      <!-- 2. Prevendo as Posições (Principal Variante / Próxima Resposta) -->
+      <div class="eval-card" title="Previsão da melhor continuação esperada para os próximos lances">
+        <div class="eval-card-head"><span>2 · Previsão PV</span><span>🔮</span></div>
+        <div class="eval-card-val" id="evalForecastVal">0.00</div>
+        <div class="eval-card-sub" id="evalForecastSub">Aguardando lance…</div>
+      </div>
+
+      <!-- 3. Avaliador Normal (Stockfish / Motor em Peões) -->
+      <div class="eval-card" title="Avaliador clássico do motor em unidades de peão (+ Brancas, - Pretas)">
+        <div class="eval-card-head"><span>3 · Avaliador Motor</span><span>⚖️</span></div>
+        <div class="eval-card-val" id="evalNormalVal">+0.0</div>
+        <div class="eval-card-sub" id="evalNormalSub">Igualdade</div>
+      </div>
+
+      <!-- 4. Porcentagem de Chance (Brancas vs Pretas) -->
+      <div class="eval-card" title="Probabilidade estimada de vitória entre Brancas e Pretas">
+        <div class="eval-card-head"><span>4 · Chance Vitória</span><span>📊</span></div>
+        <div class="eval-card-val" id="evalProbVal">50% / 50%</div>
+        <div class="eval-card-sub" id="evalProbSub">Brancas 50% · Pretas 50%</div>
+      </div>
+    </div>
+
+    <!-- Barra Visual Preta e Branca (Avaliador 4) -->
+    <div class="wdl-bar-wrap" title="Probabilidade de vitória: Brancas (esquerda) vs Pretas (direita)">
+      <div class="wdl-white" id="wdlWhiteBar">⬜ 50%</div>
+      <div class="wdl-mid-tick"></div>
+      <div class="wdl-black" id="wdlBlackBar">50% ⬛</div>
+    </div>
+
+    <div class="voice-box" id="voiceBox">
+      <div class="voice-top-row">
+        <div class="voice-feed">
+          <span class="mic-dot" id="micDot"></span>
+          <span id="voiceStatusLabel">Seu áudio desligado</span>
+          <span id="voiceTranscript"></span>
+        </div>
+        <div style="display:flex;gap:5px">
+          <button type="button" id="testVoiceBtn" style="padding:5px 9px;font-size:11.5px" title="Testar voz e áudio agora">🔊 Testar Voz</button>
+          <button type="button" id="pushTalkBtn" style="padding:5px 10px;font-size:11.5px" title="Clique e fale seu lance agora">🎤 Falar agora</button>
+        </div>
+      </div>
+      <div class="file-warning" id="fileProtoWarning" hidden>
+        ⚠️ <b>Aviso de navegador:</b> Você abriu este arquivo direto pelo disco (<code>file://</code>). Alguns navegadores bloqueiam o microfone contínuo e o PiP nativo nesse modo. Para liberar 100%, rode <code>python -m http.server 8000</code> e abra <code>http://localhost:8000</code> — ou digite comandos abaixo!
+      </div>
+      <form class="voice-input-row" id="quickCmdForm" autocomplete="off">
+        <input type="text" id="quickCmdInput" placeholder="Diga ou digite sua jogada (ex: cavalo f3, e4, roque, desfazer)..." aria-label="Comando rápido de jogada">
+        <button type="submit" style="padding:6px 12px">Enviar</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- TABULEIRO PRETO E VERMELHO + SETAS DINÂMICAS -->
+  <div class="board-shell">
+    <div class="board-stage">
+      <div id="board" aria-label="Tabuleiro de xadrez preto e vermelho"></div>
+      <svg id="arrowLayer" viewBox="0 0 800 800" preserveAspectRatio="none" aria-hidden="true"></svg>
+    </div>
+  </div>
+
+  <!-- Painel Poético: Explicação rimada da jogada da IA -->
+  <section class="poem-panel" aria-live="polite">
+    <div class="ai-avatar" id="aiAvatar">♛</div>
+    <div class="poem-content">
+      <div class="poem-title" id="poemTitle">Mente Poética da IA Rubi</div>
+      <div class="poem-verse" id="poemVerse">
+        "No tabuleiro de rubi o duelo vai começar,<br>
+        faça seu primeiro lance que eu já vou rimar!"
+      </div>
+    </div>
+  </section>
+
+  <section class="panel row-between" id="promo" hidden>
+    <b>Promover peão para:</b>
+    <span>
+      <button type="button" data-p="q" title="Dama">♕</button>
+      <button type="button" data-p="r" title="Torre">♖</button>
+      <button type="button" data-p="b" title="Bispo">♗</button>
+      <button type="button" data-p="n" title="Cavalo">♘</button>
+    </span>
+  </section>
+
+  <section class="panel">
+    <div class="row-between">
+      <b>Histórico e Notas (1–10)</b>
+      <span class="small" id="saveState">Autosave ativo</span>
+    </div>
+    <div id="moves" class="small">—</div>
+    <div class="legend">
+      <span><i class="chip-dot g-10">10</i> Brilhante</span>
+      <span><i class="chip-dot g-9">9</i> Ótimo</span>
+      <span><i class="chip-dot g-8">8</i> Excelente</span>
+      <span><i class="chip-dot g-7">7</i> Bom</span>
+      <span><i class="chip-dot g-5">5</i> Abertura</span>
+      <span><i class="chip-dot g-4">4</i> Duvidoso</span>
+      <span><i class="chip-dot g-2">2</i> Erro</span>
+      <span><i class="chip-dot g-1">1</i> Gafe</span>
+    </div>
+  </section>
+
+  <div class="small" id="planText">Aguardando a primeira jogada.</div>
+  <div class="footer">
+    <b>Dicas:</b> Clique ou arraste para mover. Clique com o <b>botão direito</b> e arraste entre duas casas para desenhar suas próprias setas táticas no tabuleiro! A seta dourada mostra o último lance e a seta ciano mostra a previsão da IA.
+  </div>
+</main>
+
+<!-- Widget Flutuante Arrastável (Fallback interativo do Picture-in-Picture) -->
+<div class="pip-fallback" id="pipFallback" hidden>
+  <div class="pip-fallback-head" id="pipFallbackHeader">
+    <span>♛ IA Rubi · Janela Flutuante (Arraste)</span>
+    <div style="display:flex;gap:4px">
+      <button type="button" id="openPopupWinBtn" style="padding:2px 6px;font-size:10.5px" title="Abrir como janela separada">↗ Janela</button>
+      <button type="button" id="closePipFallback" style="padding:2px 7px;font-size:11px">✕</button>
+    </div>
+  </div>
+  <div style="display:flex;align-items:center;gap:10px">
+    <div class="ai-avatar" id="pipFallbackAvatar" style="width:40px;height:40px;font-size:19px">♛</div>
+    <div style="font-size:12px;line-height:1.35;flex:1;min-width:0">
+      <div id="pipFallbackMove" style="font-weight:700;color:#fda4af">Aguardando lance…</div>
+      <div id="pipFallbackPoem" style="font-style:italic;color:#f5f2f3;margin-top:2px">"Pronta para o combate!"</div>
+    </div>
+  </div>
+  <div class="pip-chat-log" id="pipFallbackLog"></div>
+  <div style="display:flex;gap:5px;margin-top:6px">
+    <button type="button" id="pipFallbackSpeakBtn" style="padding:5px 8px;font-size:11px;background:#b91c35;border-color:#fda4af">🎤 Falar</button>
+    <input type="text" id="pipFallbackInput" placeholder="Fale ou digite lance..." style="flex:1;padding:5px 8px;font-size:11.5px">
+    <button type="button" id="pipFallbackSendBtn" style="padding:5px 8px;font-size:11px">OK</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// ============================================================================
+// 1. MANIFESTO PWA DINÂMICO & UTILITÁRIOS SEGUROS
+// ============================================================================
+let deferredInstallPrompt = null;
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+(function setupDynamicPWA() {
+  try {
+    const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+      <rect width="512" height="512" rx="110" fill="#121016"/>
+      <circle cx="256" cy="256" r="200" fill="#b91c35"/>
+      <text x="256" y="340" font-size="250" text-anchor="middle" fill="#fffaf4" font-family="serif">♛</text>
+    </svg>`;
+    const iconUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg);
+    const manifest = {
+      name: 'Xadrez contra IA — Edição Rubi Obsidian',
+      short_name: 'Xadrez Rubi',
+      start_url: location.href,
+      display: 'standalone',
+      background_color: '#09090d',
+      theme_color: '#b91c35',
+      icons: [{ src: iconUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }]
+    };
+    const mBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+    const link = document.createElement('link');
+    link.rel = 'manifest';
+    link.href = URL.createObjectURL(mBlob);
+    document.head.appendChild(link);
+  } catch (e) {}
+})();
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  const btn = document.getElementById('installAppBtn');
+  if (btn) btn.textContent = '📲 Instalar App (Pronto)';
+});
+
+const $ = id => document.getElementById(id);
+
+window.addEventListener('error', ev => {
+  const st = $('statusText');
+  if (st) st.textContent = 'Aviso: ' + (ev.message || 'erro inesperado');
+});
+
+if (typeof Chess === 'undefined') {
+  $('statusText').textContent = 'Erro: biblioteca chess.js não carregou.';
+  $('planText').textContent = 'Verifique sua conexão com a internet para carregar o chess.js.';
+  throw new Error('chess.js indisponível');
+}
+
+if (location.protocol === 'file:') {
+  const warn = $('fileProtoWarning');
+  if (warn) warn.hidden = false;
+}
+
+// ============================================================================
+// 2. PEÇAS STAUNTON SVG DE ALTA DEFINIÇÃO (BRANCAS MARFIM & PRETAS OBSIDIANA)
+// ============================================================================
+function getPieceSvg(color, type) {
+  const isW = color === 'w';
+  const fillMain = isW ? 'url(#wGrad)' : 'url(#bGrad)';
+  const strokeCol = isW ? '#1e161a' : '#fda4af';
+  const detailCol = isW ? '#3b242c' : '#f43f5e';
+  const sw = isW ? '1.7' : '1.45';
+
+  const defs = `
+    <defs>
+      <linearGradient id="wGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#ffffff"/>
+        <stop offset="55%" stop-color="#f5ecee"/>
+        <stop offset="100%" stop-color="#d6c5ca"/>
+      </linearGradient>
+      <linearGradient id="bGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#383442"/>
+        <stop offset="50%" stop-color="#191720"/>
+        <stop offset="100%" stop-color="#09080c"/>
+      </linearGradient>
+    </defs>`;
+
+  let shape = '';
+  if (type === 'p') {
+    shape = `
+      <circle cx="22.5" cy="13" r="4.8" fill="${fillMain}" stroke="${strokeCol}" stroke-width="${sw}"/>
+      <path d="M16.5 21.5c0-2.6 2.7-4.5 6-4.5s6 1.9 6 4.5c0 1.7-1.1 3.1-2.6 3.8 2.2 2.4 3.6 6.2 4.1 10.2H15c.5-4 1.9-7.8 4.1-10.2-1.5-.7-2.6-2.1-2.6-3.8z" fill="${fillMain}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
+      <rect x="12" y="35.5" width="21" height="4" rx="2" fill="${fillMain}" stroke="${strokeCol}" stroke-width="${sw}"/>`;
+  } else if (type === 'r') {
+    shape = `
+      <path d="M12 10h4v3.5h4.5V10h4v3.5H29V10h4v6.5l-3 2.5v13l3 3v4.5H12V35l3-3V19l-3-2.5V10z" fill="${fillMain}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
+      <line x1="15" y1="19" x2="30" y2="19" stroke="${detailCol}" stroke-width="1.3"/>
+      <line x1="15" y1="32" x2="30" y2="32" stroke="${detailCol}" stroke-width="1.3"/>`;
+  } else if (type === 'n') {
+    shape = `
+      <path d="M14 39.5h18v-4l-2.5-2.5c.8-4.5 2.5-9.5 1.5-15-.8-4.2-4.2-7.2-8.5-7.8l-1.5-2.7-2.2 3c-3.5 1.2-6.3 4.3-7.3 8.2-.6 2.3.5 4.3 2.5 4.3 1.7 0 3.2-1.2 4.5-2.5.4 2.2-.8 5.2-3.5 8.5L13 35.5v4z" fill="${fillMain}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
+      <circle cx="18.5" cy="16.5" r="1.3" fill="${detailCol}"/>
+      <path d="M24 13c2.5 1.5 4 4.5 3.8 8.5" fill="none" stroke="${detailCol}" stroke-width="1.3" stroke-linecap="round"/>`;
+  } else if (type === 'b') {
+    shape = `
+      <circle cx="22.5" cy="8.5" r="2.5" fill="${fillMain}" stroke="${strokeCol}" stroke-width="${sw}"/>
+      <path d="M22.5 11.5c-5.5 3.5-8.5 8.5-7.2 14.5.7 3.1 2.5 5.2 4.2 6.5h6c1.7-1.3 3.5-3.4 4.2-6.5 1.3-6-1.7-11-7.2-14.5z" fill="${fillMain}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
+      <path d="M22.5 16.5v6M19.5 19.5h6" stroke="${detailCol}" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M13 35.5c3-1.8 16-1.8 19 0v4H13v-4z" fill="${fillMain}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+  } else if (type === 'q') {
+    shape = `
+      <circle cx="9.5" cy="13.5" r="2" fill="${fillMain}" stroke="${strokeCol}" stroke-width="1.3"/>
+      <circle cx="16" cy="10.5" r="2" fill="${fillMain}" stroke="${strokeCol}" stroke-width="1.3"/>
+      <circle cx="22.5" cy="9" r="2.2" fill="${fillMain}" stroke="${strokeCol}" stroke-width="1.3"/>
+      <circle cx="29" cy="10.5" r="2" fill="${fillMain}" stroke="${strokeCol}" stroke-width="1.3"/>
+      <circle cx="35.5" cy="13.5" r="2" fill="${fillMain}" stroke="${strokeCol}" stroke-width="1.3"/>
+      <path d="M10.5 16l4 16h16l4-16-6.5 7.5-5.5-11.5-5.5 11.5L10.5 16z" fill="${fillMain}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
+      <path d="M13.5 35.5c3-1.5 15-1.5 18 0v4h-18v-4z" fill="${fillMain}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+  } else if (type === 'k') {
+    shape = `
+      <path d="M22.5 6.5v5.5M19.8 9.2h5.4" stroke="${strokeCol}" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M22.5 12.5c-5.5 0-9.5 4-9.5 9.2 0 4.2 2.4 7.8 5 10.3h9c2.6-2.5 5-6.1 5-10.3 0-5.2-4-9.2-9.5-9.2z" fill="${fillMain}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
+      <path d="M22.5 13v18.5" stroke="${detailCol}" stroke-width="1.3"/>
+      <path d="M13 35.5c3-1.8 16-1.8 19 0v4H13v-4z" fill="${fillMain}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+  }
+
+  return `<svg class="piece-svg" viewBox="0 0 45 45" aria-hidden="true">${defs}${shape}</svg>`;
+}
+
+const VAL = { p: 100, n: 325, b: 340, r: 510, q: 960, k: 20000 };
+const PIECE_NAMES = { p: 'peão', n: 'cavalo', b: 'bispo', r: 'torre', q: 'dama', k: 'rei' };
+const PIECE_NAMES_CAP = { p: 'Peão', n: 'Cavalo', b: 'Bispo', r: 'Torre', q: 'Dama', k: 'Rei' };
+const files = 'abcdefgh';
+const MAX_TT = 130000;
+
+let game = new Chess();
+let human = 'w';
+let selected = null;
+let lastMove = null;
+let lastLandedSq = null;
+let pendingPromo = null;
+let stats = 'Motor pronto';
+let thinking = false;
+let searchToken = 0;
+
+let aiPremoveEnabled = true;
+let arrowsEnabled = true;
+let userPremove = null;
+let aiPremove = null;
+let userArrows = [];      // Setas desenhadas pelo usuário com botão direito
+let forecastArrow = null; // Seta de previsão da IA / Principal Variante
+
+let moveGrades = [];
+let lastMoveGrade = null;
+let currentAiMoveSummary = 'Aguardando partida…';
+let currentPoemHtml = '"No tabuleiro de rubi o duelo vai começar,<br>faça seu primeiro lance que eu já vou rimar!"';
+let dialogueLog = [];
+
+// Estado dos 4 Avaliadores
+let lastEngineWhiteCp = 0;
+let forecastWhiteCp = 0;
+let forecastPvText = 'Aguardando lance…';
+
+function addDialogueEntry(sender, text) {
+  dialogueLog.push({ sender, text });
+  if (dialogueLog.length > 14) dialogueLog.shift();
+  syncPiPContent();
+}
+
+// ============================================================================
+// 3. ATUALIZAÇÃO DOS 4 AVALIADORES EM TEMPO REAL
+// ============================================================================
+function cpToWinProbWhite(cp) {
+  if (cp >= 90000) return 99.5;
+  if (cp <= -90000) return 0.5;
+  // Fórmula logística padrão Lichess / Stockfish WDL
+  const win = 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+  return Math.max(1, Math.min(99, win));
+}
+
+function formatPawns(cp) {
+  if (Math.abs(cp) >= 90000) return cp > 0 ? '+M' : '-M';
+  const v = cp / 100;
+  return (v > 0 ? '+' : '') + v.toFixed(2);
+}
+
+function updateFourEvaluators(engineCp = null, pvMoveStr = null, forecastCp = null) {
+  // 1. Avaliador da Posição Atual (Avaliação estrutural + material imediato)
+  const staticWhiteCp = evaluateWhite(game);
+  const curStr = formatPawns(staticWhiteCp);
+  $('evalCurrentVal').textContent = curStr;
+  $('evalCurrentSub').textContent =
+    Math.abs(staticWhiteCp) < 35 ? 'Posição equilibrada'
+    : staticWhiteCp > 0 ? 'Vantagem estrutural Brancas'
+    : 'Vantagem estrutural Pretas';
+
+  // 3. Avaliador Normal (Motor / Stockfish)
+  if (engineCp !== null && Number.isFinite(engineCp)) {
+    lastEngineWhiteCp = engineCp;
+  } else {
+    lastEngineWhiteCp = staticWhiteCp;
+  }
+  const normVal = Math.abs(lastEngineWhiteCp) >= 90000
+    ? (lastEngineWhiteCp > 0 ? '+Mate' : '-Mate')
+    : ((lastEngineWhiteCp / 100 > 0 ? '+' : '') + (lastEngineWhiteCp / 100).toFixed(1));
+  $('evalNormalVal').textContent = normVal;
+  $('evalNormalSub').textContent =
+    Math.abs(lastEngineWhiteCp) >= 90000 ? 'Mate forçado detectado'
+    : Math.abs(lastEngineWhiteCp) < 40 ? 'Igualdade (=)'
+    : lastEngineWhiteCp > 180 ? 'Brancas ganham (+−)'
+    : lastEngineWhiteCp < -180 ? 'Pretas ganham (−+)'
+    : lastEngineWhiteCp > 0 ? 'Ligeira vantagem Brancas (±)'
+    : 'Ligeira vantagem Pretas (∓)';
+
+  // 2. Prevendo as Posições (Projeção PV)
+  if (forecastCp !== null && Number.isFinite(forecastCp)) {
+    forecastWhiteCp = forecastCp;
+  } else {
+    forecastWhiteCp = lastEngineWhiteCp;
+  }
+  if (pvMoveStr) forecastPvText = pvMoveStr;
+  $('evalForecastVal').textContent = formatPawns(forecastWhiteCp);
+  $('evalForecastSub').textContent = forecastPvText;
+
+  // 4. Porcentagem de Chance (Brancas vs Pretas + Linha Preta e Branca)
+  const whitePct = Math.round(cpToWinProbWhite(lastEngineWhiteCp));
+  const blackPct = 100 - whitePct;
+  $('evalProbVal').textContent = `${whitePct}% / ${blackPct}%`;
+  $('evalProbSub').textContent = `Brancas ${whitePct}% · Pretas ${blackPct}%`;
+
+  const wBar = $('wdlWhiteBar');
+  const bBar = $('wdlBlackBar');
+  wBar.style.width = `${Math.max(8, Math.min(92, whitePct))}%`;
+  wBar.textContent = whitePct >= 18 ? `⬜ ${whitePct}%` : `${whitePct}%`;
+  bBar.textContent = blackPct >= 18 ? `${blackPct}% ⬛` : `${blackPct}%`;
+}
+
+// ============================================================================
+// 4. SISTEMA DE SETAS DINÂMICAS SVG NO TABULEIRO
+// ============================================================================
+function sqToSvgCenter(sq) {
+  const f = files.indexOf(sq[0]);
+  const r = 8 - parseInt(sq[1], 10);
+  const col = human === 'w' ? f : 7 - f;
+  const row = human === 'w' ? r : 7 - r;
+  return { x: col * 100 + 50, y: row * 100 + 50 };
+}
+
+function buildArrowSvgMarkup(fromSq, toSq, color, opacity = 0.86, animated = true) {
+  if (!fromSq || !toSq || fromSq === toSq) return '';
+  const p1 = sqToSvgCenter(fromSq);
+  const p2 = sqToSvgCenter(toSq);
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 10) return '';
+
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy;
+  const py = ux;
+
+  // Recua início e ponta para não cobrir totalmente o centro das peças
+  const startX = p1.x + ux * 20;
+  const startY = p1.y + uy * 20;
+  const tipX = p2.x - ux * 16;
+  const tipY = p2.y - uy * 16;
+
+  const headLen = 30;
+  const headHalfW = 20;
+  const shaftHalfW = 7.5;
+
+  const neckX = tipX - ux * headLen;
+  const neckY = tipY - uy * headLen;
+
+  const pts = [
+    `${startX + px * shaftHalfW},${startY + py * shaftHalfW}`,
+    `${neckX + px * shaftHalfW},${neckY + py * shaftHalfW}`,
+    `${neckX + px * headHalfW},${neckY + py * headHalfW}`,
+    `${tipX},${tipY}`,
+    `${neckX - px * headHalfW},${neckY - py * headHalfW}`,
+    `${neckX - px * shaftHalfW},${neckY - py * shaftHalfW}`,
+    `${startX - px * shaftHalfW},${startY - py * shaftHalfW}`
+  ].join(' ');
+
+  return `<polygon points="${pts}" fill="${color}" fill-opacity="${opacity}" stroke="#09090d" stroke-width="2.5" stroke-linejoin="round" class="${animated ? 'arrow-anim' : ''}"/>`;
+}
+
+function renderArrows() {
+  const svg = $('arrowLayer');
+  if (!svg) return;
+  if (!arrowsEnabled) {
+    svg.innerHTML = '';
+    return;
+  }
+
+  let markup = '';
+
+  // 1. Seta do último lance jogado (Dourada)
+  if (lastMove?.from && lastMove?.to) {
+    markup += buildArrowSvgMarkup(lastMove.from, lastMove.to, '#facc15', 0.78, true);
+  }
+
+  // 2. Seta de previsão da posição / resposta esperada (Ciano)
+  if (forecastArrow?.from && forecastArrow?.to) {
+    markup += buildArrowSvgMarkup(forecastArrow.from, forecastArrow.to, '#22d3ee', 0.72, true);
+  }
+
+  // 3. Seta do Premove do jogador (Verde-água)
+  if (userPremove?.from && userPremove?.to) {
+    markup += buildArrowSvgMarkup(userPremove.from, userPremove.to, '#34d399', 0.85, true);
+  }
+
+  // 4. Setas personalizadas desenhadas pelo jogador com botão direito (Rubi/Laranja)
+  for (const ua of userArrows) {
+    markup += buildArrowSvgMarkup(ua.from, ua.to, '#fb7185', 0.88, false);
+  }
+
+  svg.innerHTML = markup;
+}
+
+// ============================================================================
+// 5. GERADOR DE POEMAS RIMADOS TÁTICOS (OTIMIZADO SEM RECRIAR CHESS.JS)
+// ============================================================================
+function isSquareAttackedFast(board, targetR, targetC, attackerColor) {
+  const pawnDir = attackerColor === 'w' ? 1 : -1;
+  for (const dc of [-1, 1]) {
+    const pr = targetR + pawnDir;
+    const pc = targetC + dc;
+    if (pr >= 0 && pr < 8 && pc >= 0 && pc < 8) {
+      const p = board[pr][pc];
+      if (p && p.color === attackerColor && p.type === 'p') return true;
+    }
+  }
+
+  const knightD = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+  for (const [dr, dc] of knightD) {
+    const nr = targetR + dr, nc = targetC + dc;
+    if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+      const p = board[nr][nc];
+      if (p && p.color === attackerColor && p.type === 'n') return true;
+    }
+  }
+
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      const kr = targetR + dr, kc = targetC + dc;
+      if (kr >= 0 && kr < 8 && kc >= 0 && kc < 8) {
+        const p = board[kr][kc];
+        if (p && p.color === attackerColor && p.type === 'k') return true;
+      }
+    }
+  }
+
+  const ortho = [[-1,0],[1,0],[0,-1],[0,1]];
+  for (const [dr, dc] of ortho) {
+    let r = targetR + dr, c = targetC + dc;
+    while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+      const p = board[r][c];
+      if (p) {
+        if (p.color === attackerColor && (p.type === 'r' || p.type === 'q')) return true;
+        break;
+      }
+      r += dr; c += dc;
+    }
+  }
+
+  const diag = [[-1,-1],[-1,1],[1,-1],[1,1]];
+  for (const [dr, dc] of diag) {
+    let r = targetR + dr, c = targetC + dc;
+    while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+      const p = board[r][c];
+      if (p) {
+        if (p.color === attackerColor && (p.type === 'b' || p.type === 'q')) return true;
+        break;
+      }
+      r += dr; c += dc;
+    }
+  }
+  return false;
+}
+
+function buildPoeticExplanation(moveObj, gradeInfo, isInstantRecapture = false) {
+  const pieceCap = PIECE_NAMES_CAP[moveObj.piece] || 'Peça';
+  const pieceLow = PIECE_NAMES[moveObj.piece] || 'peça';
+  const dest = moveObj.to;
+  const ply = game.history().length;
+
+  const enemyColor = moveObj.color === 'w' ? 'b' : 'w';
+  let attackedUnprotected = null;
+  let attackedAny = null;
+
+  const board = game.board();
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const target = board[r][c];
+      if (!target || target.color !== enemyColor) continue;
+      const sq = files[c] + (8 - r);
+      if (isSquareAttackedFast(board, r, c, moveObj.color)) {
+        const isDefended = isSquareAttackedFast(board, r, c, enemyColor);
+        if (!isDefended && (!attackedUnprotected || VAL[target.type] > VAL[attackedUnprotected.type])) {
+          attackedUnprotected = { type: target.type, sq };
+        }
+        if (!attackedAny || VAL[target.type] > VAL[attackedAny.type]) {
+          attackedAny = { type: target.type, sq };
+        }
+      }
+    }
+  }
+
+  let l1 = '', l2 = '';
+
+  if (game.in_checkmate()) {
+    l1 = `Com ${pieceLow} em ${dest} fechei toda a saída,`;
+    l2 = `é xeque-mate final, eu venci esta partida!`;
+  } else if (isInstantRecapture) {
+    l1 = `Eu já previa o bote e armei a emboscada,`;
+    l2 = `recapturo em ${dest} numa resposta imediata!`;
+  } else if (game.in_check()) {
+    l1 = `Avanço para ${dest} e grito xeque ao seu rei,`;
+    l2 = `fuja dessa linha ou no aperto eu vencerei!`;
+  } else if (moveObj.captured) {
+    const capName = PIECE_NAMES[moveObj.captured] || 'peça';
+    if (moveObj.captured === 'p') {
+      l1 = `Capturo em ${dest} o pequeno e desprotegido peão,`;
+      l2 = `limpando o caminho para dominar a posição!`;
+    } else {
+      l1 = `Meu ${pieceLow} cai sobre o ${capName} na casa ${dest},`;
+      l2 = `ganhando material com precisão e rapidez!`;
+    }
+  } else if (moveObj.flags.includes('k') || moveObj.flags.includes('q')) {
+    l1 = `Faço o roque seguro para o rei proteger,`;
+    l2 = `e ativo minhas torres prontas para vencer!`;
+  } else if (attackedUnprotected) {
+    const targetName = PIECE_NAMES[attackedUnprotected.type] || 'peça';
+    if (attackedUnprotected.type === 'p') {
+      l1 = `Miro dali de ${dest} o pequeno e desprotegido peão,`;
+      l2 = `se você não defendê-lo, ele cai na minha mão!`;
+    } else {
+      l1 = `De ${dest} eu ameaço seu ${targetName} sem proteção,`;
+      l2 = `cuidado com o golpe que prepara a invasão!`;
+    }
+  } else if (ply <= 8 || (gradeInfo && gradeInfo.grade === 5)) {
+    l1 = `Na abertura eu levo meu ${pieceLow} para ${dest},`;
+    l2 = `buscando o centro firme com harmonia e rapidez!`;
+  } else if (['d4', 'd5', 'e4', 'e5', 'c4', 'c5', 'f4', 'f5'].includes(dest)) {
+    l1 = `${pieceCap} firme em ${dest} para o centro dominar,`;
+    l2 = `ganhando espaço vivo para minhas peças manobrar!`;
+  } else if (attackedAny) {
+    const targetName = PIECE_NAMES[attackedAny.type] || 'peça';
+    l1 = `Posiciono o ${pieceLow} em ${dest} pressionando seu ${targetName},`;
+    l2 = `cada casa conquistada deixa o cerco mais elegante!`;
+  } else {
+    l1 = `Movo com calma meu ${pieceLow} até ${dest},`;
+    l2 = `melhorando as peças com cautela e lucidez!`;
+  }
+
+  return {
+    html: `"${l1}<br>${l2}"`,
+    plain: `${l1} ${l2}`
+  };
+}
+
+// ============================================================================
+// 6. ÁUDIO SINTÉTICO POLIDO (Sem cliques/estalos de ganho)
+// ============================================================================
+const Sound = (() => {
+  let ctx = null;
+  let muted = false;
+
+  function ensureCtx() {
+    if (!ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) ctx = new AudioCtx();
+    }
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+  }
+
+  function tone(freq, type, duration, gainVal = 0.08, delay = 0, slideTo = null) {
+    if (muted) return;
+    try {
+      ensureCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+
+      // Envelope suave (attack + decay) para eliminar estalos
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(gainVal, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.01);
+    } catch (e) {}
+  }
+
+  return {
+    unlock() { ensureCtx(); },
+    move() {
+      tone(290, 'sine', 0.085, 0.09, 0, 180);
+      tone(520, 'triangle', 0.045, 0.04, 0.005);
+    },
+    capture() {
+      tone(195, 'triangle', 0.14, 0.12, 0, 95);
+      tone(340, 'sine', 0.09, 0.07, 0.02, 160);
+    },
+    check() {
+      tone(587.33, 'sine', 0.12, 0.10, 0);
+      tone(880, 'sine', 0.18, 0.11, 0.09);
+    },
+    premove() {
+      tone(660, 'sine', 0.07, 0.06, 0, 740);
+    },
+    end() {
+      tone(523.25, 'triangle', 0.16, 0.09, 0);
+      tone(392.00, 'triangle', 0.18, 0.09, 0.13);
+      tone(329.63, 'triangle', 0.32, 0.10, 0.27);
+    },
+    toggle() { muted = !muted; return muted; }
+  };
+})();
+
+window.addEventListener('pointerdown', () => Sound.unlock(), { once: true });
+
+// ============================================================================
+// 7. VOZ NEURAL / NATURAL APRIMORADA + RECONHECIMENTO DE VOZ ESTÁVEL
+// ============================================================================
+const VoiceMode = (() => {
+  let aiVoiceEnabled = true;
+  let userMicWanted = false;
+  let recognition = null;
+  let isRecognizing = false;
+  let isSpeaking = false;
+  let restartTimer = null;
+  let fatalBlocked = false;
+  let ptVoice = null;
+  let speakSeq = 0;
+
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  // Prioriza vozes neurais/naturais de alta qualidade (Google / Microsoft Natural / Luciana / Francisca)
+  function scorePtVoice(v) {
+    const lang = (v.lang || '').toLowerCase();
+    const name = (v.name || '').toLowerCase();
+    if (!lang.startsWith('pt')) return -1;
+    let s = lang.includes('pt-br') ? 50 : 20;
+    if (name.includes('natural') || name.includes('neural') || name.includes('online')) s += 45;
+    if (name.includes('google')) s += 35;
+    if (name.includes('francisca') || name.includes('thalita') || name.includes('luciana') || name.includes('vitoria') || name.includes('camila')) s += 25;
+    if (v.localService === false) s += 10;
+    return s;
+  }
+
+  function loadPtVoice() {
+    if (!('speechSynthesis' in window)) return;
+    const voices = window.speechSynthesis.getVoices();
+    if (!voices.length) return;
+    let best = null;
+    let bestScore = -1;
+    for (const v of voices) {
+      const sc = scorePtVoice(v);
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = v;
+      }
+    }
+    ptVoice = best;
+  }
+
+  if ('speechSynthesis' in window) {
+    loadPtVoice();
+    window.speechSynthesis.onvoiceschanged = loadPtVoice;
+  }
+
+  function setAvatarsSpeaking(active) {
+    ['aiAvatar', 'pipFallbackAvatar'].forEach(id => {
+      const el = $(id);
+      if (el) el.classList.toggle('speaking', active);
+    });
+    if (pipWindow && !pipWindow.closed) {
+      const pipAv = pipWindow.document.getElementById('pipAvatar');
+      if (pipAv) pipAv.classList.toggle('speaking', active);
+    }
+  }
+
+  function updateUI(statusMsg, transcriptText, dotState) {
+    const micBtn = $('micToggleBtn');
+    const aiBtn = $('aiVoiceToggleBtn');
+    const dot = $('micDot');
+    const label = $('voiceStatusLabel');
+    const trans = $('voiceTranscript');
+
+    micBtn.textContent = userMicWanted ? '🎙️ Meu Áudio: ON' : '🎙️ Meu Áudio: OFF';
+    micBtn.classList.toggle('btn-mic-listening', userMicWanted);
+
+    aiBtn.textContent = aiVoiceEnabled ? '🗣️ Voz IA: ON' : '🗣️ Voz IA: OFF';
+    aiBtn.classList.toggle('active-toggle', aiVoiceEnabled);
+
+    dot.className = 'mic-dot';
+    if (dotState) dot.classList.add(dotState);
+    else if (isSpeaking) dot.classList.add('paused');
+    else if (isRecognizing) dot.classList.add('active');
+
+    if (statusMsg !== undefined) label.textContent = statusMsg;
+    if (transcriptText !== undefined) trans.textContent = transcriptText ? `"${transcriptText}"` : '';
+  }
+
+  // Limpa notação para pronúncia natural fluida em Português
+  function polishTextForSpeech(raw) {
+    return String(raw)
+      .replace(/["“”]/g, '')
+      .replace(/\b([a-h])([1-8])\b/gi, (_, f, r) => {
+        const mapFile = { a: 'á', b: 'bê', c: 'cê', d: 'dê', e: 'é', f: 'éfe', g: 'gê', h: 'agá' };
+        return `${mapFile[f.toLowerCase()] || f} ${r}`;
+      })
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function speak(text) {
+    if (!text) return;
+    addDialogueEntry('IA', text);
+
+    if (!aiVoiceEnabled || !('speechSynthesis' in window)) return;
+    if (!ptVoice) loadPtVoice();
+
+    try {
+      const mySeq = ++speakSeq;
+      window.speechSynthesis.cancel();
+      if (recognition && isRecognizing) {
+        try { recognition.stop(); } catch (e) {}
+      }
+
+      const cleanSpeech = polishTextForSpeech(text);
+      // Divide em frases curtas para entonação mais natural e evita bug de corte do Chrome
+      const chunks = cleanSpeech.split(/(?<=[.!?])\s+/).filter(Boolean);
+      if (!chunks.length) return;
+
+      let idx = 0;
+      const finishSpeaking = () => {
+        if (mySeq !== speakSeq) return;
+        isSpeaking = false;
+        setAvatarsSpeaking(false);
+        keepMicAlive();
+      };
+
+      const speakNextChunk = () => {
+        if (mySeq !== speakSeq || idx >= chunks.length) {
+          finishSpeaking();
+          return;
+        }
+        const utter = new SpeechSynthesisUtterance(chunks[idx++]);
+        utter.lang = 'pt-BR';
+        if (ptVoice) utter.voice = ptVoice;
+        utter.rate = 1.03;
+        utter.pitch = 1.04;
+        utter.volume = 1.0;
+
+        const safetyTimer = setTimeout(() => {
+          if (mySeq === speakSeq) speakNextChunk();
+        }, 7000);
+
+        utter.onstart = () => {
+          if (mySeq !== speakSeq) return;
+          isSpeaking = true;
+          setAvatarsSpeaking(true);
+          updateUI('IA falando…', undefined, 'paused');
+        };
+        utter.onend = () => {
+          clearTimeout(safetyTimer);
+          speakNextChunk();
+        };
+        utter.onerror = () => {
+          clearTimeout(safetyTimer);
+          finishSpeaking();
+        };
+
+        window.speechSynthesis.speak(utter);
+      };
+
+      speakNextChunk();
+    } catch (e) {
+      isSpeaking = false;
+      setAvatarsSpeaking(false);
+    }
+  }
+
+  function keepMicAlive() {
+    if (restartTimer) clearTimeout(restartTimer);
+    if (!userMicWanted || fatalBlocked) {
+      updateUI(fatalBlocked ? 'Microfone bloqueado pelo navegador' : 'Seu áudio desligado');
+      return;
+    }
+    if (isSpeaking) return;
+
+    updateUI('Ouvindo suas jogadas (contínuo)…', undefined, 'active');
+    restartTimer = setTimeout(() => {
+      if (userMicWanted && !isSpeaking && !isRecognizing && !fatalBlocked) {
+        bootRecognition(false);
+      }
+    }, 520);
+  }
+
+  function describeMovePt(moveObj) {
+    if (!moveObj) return '';
+    if (moveObj.flags.includes('k')) return 'Eu jogo roque pequeno.';
+    if (moveObj.flags.includes('q')) return 'Eu jogo roque grande.';
+    const pieceName = PIECE_NAMES_CAP[moveObj.piece] || 'Peão';
+    const action = moveObj.captured ? 'captura em' : 'em';
+    let phrase = `Eu jogo ${pieceName} ${action} ${moveObj.to}.`;
+    if (moveObj.promotion) {
+      phrase += ` Promovendo para ${PIECE_NAMES[moveObj.promotion] || 'dama'}.`;
+    }
+    return phrase;
+  }
+
+  function normalizeSpeech(raw) {
+    let s = raw.toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[.,!?;:]/g, ' ')
+      .trim();
+
+    const numMap = {
+      'um': '1', 'uma': '1',
+      'dois': '2', 'duas': '2',
+      'tres': '3',
+      'quatro': '4',
+      'cinco': '5',
+      'seis': '6', 'meia': '6',
+      'sete': '7',
+      'oito': '8'
+    };
+    Object.keys(numMap).forEach(w => {
+      s = s.replace(new RegExp(`\\b${w}\\b`, 'g'), numMap[w]);
+    });
+
+    const filePhonetics = [
+      [/\b(aga|haga)\b/g, 'h'],
+      [/\b(ge|je)\b/g, 'g'],
+      [/\b(efe|fe)\b/g, 'f'],
+      [/\b(de)\b/g, 'd'],
+      [/\b(ce|se)\b/g, 'c'],
+      [/\b(be)\b/g, 'b'],
+      [/\b(peao|piao|peo)\b/g, 'peao']
+    ];
+    for (const [rx, rep] of filePhonetics) s = s.replace(rx, rep);
+
+    s = s.replace(/\b([a-h])\s+([1-8])\b/g, '$1$2');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
+  function parseVoiceCommand(rawText) {
+    const text = normalizeSpeech(rawText);
+    if (!text) return null;
+
+    if (/\b(desfazer|voltar lance|voltar jogada)\b/.test(text)) return { type: 'command', action: 'undo' };
+    if (/\b(nova partida|reiniciar|comecar de novo)\b/.test(text)) return { type: 'command', action: 'new' };
+    if (/\b(cancelar premove|limpar premove)\b/.test(text)) return { type: 'command', action: 'clearPremove' };
+    if (/\b(como esta|avaliacao|quem ganha|placar)\b/.test(text)) return { type: 'command', action: 'eval' };
+
+    if (/\broque\b/.test(text)) {
+      const isLong = /\b(grande|longo|dama)\b/.test(text);
+      return { type: 'move', castle: isLong ? 'O-O-O' : 'O-O' };
+    }
+
+    let piece = null;
+    if (/\b(cavalo)\b/.test(text)) piece = 'n';
+    else if (/\b(bispo)\b/.test(text)) piece = 'b';
+    else if (/\b(torre)\b/.test(text)) piece = 'r';
+    else if (/\b(dama|rainha)\b/.test(text)) piece = 'q';
+    else if (/\b(rei)\b/.test(text)) piece = 'k';
+    else if (/\b(peao)\b/.test(text)) piece = 'p';
+
+    let promo = 'q';
+    const promoMatch = text.match(/\b(?:promove(?:r)?\s+(?:para\s+)?|[a-h][18]\s+)(dama|rainha|torre|bispo|cavalo)\b/);
+    if (promoMatch) {
+      const pm = promoMatch[1];
+      promo = pm === 'cavalo' ? 'n' : pm === 'bispo' ? 'b' : pm === 'torre' ? 'r' : 'q';
+    }
+
+    const squares = text.match(/\b[a-h][1-8]\b/g) || [];
+    const isCapture = /\b(toma|captura|por|come|x)\b/.test(text);
+
+    let fromFile = null;
+    const disambigMatch = text.match(/\b(?:de\s+)?([a-h])\s+(?:para|toma|captura|por|x)\s+[a-h][1-8]\b/);
+    if (disambigMatch) fromFile = disambigMatch[1];
+
+    if (squares.length >= 2) return { type: 'move', from: squares[0], to: squares[1], piece, promo, isCapture };
+    if (squares.length === 1) return { type: 'move', to: squares[0], piece, fromFile, promo, isCapture };
+    return null;
+  }
+
+  function processSpokenOrTyped(rawText) {
+    const clean = String(rawText || '').trim();
+    if (!clean) return;
+    addDialogueEntry('Você', clean);
+    updateUI(userMicWanted ? 'Ouvindo suas jogadas…' : 'Comando recebido', clean);
+
+    const parsed = parseVoiceCommand(clean);
+    if (!parsed) {
+      const reply = `Não reconheci o lance "${clean}". Tente dizer por exemplo: cavalo f3, e4 ou roque.`;
+      $('planText').textContent = reply;
+      speak(reply);
+      return;
+    }
+
+    if (parsed.type === 'command') {
+      if (parsed.action === 'undo') $('undo').click();
+      else if (parsed.action === 'new') $('new').click();
+      else if (parsed.action === 'clearPremove') {
+        clearUserPremove();
+        speak('Premove cancelado.');
+      } else if (parsed.action === 'eval') {
+        const whitePct = Math.round(cpToWinProbWhite(lastEngineWhiteCp));
+        speak(`A chance atual é de ${whitePct} por cento para as brancas e ${100 - whitePct} por cento para as pretas.`);
+      }
+      return;
+    }
+
+    const isHumanTurn = game.turn() === human && !thinking && !game.game_over();
+
+    if (isHumanTurn) {
+      const legalMoves = game.moves({ verbose: true });
+      let candidates = [];
+
+      if (parsed.castle) {
+        candidates = legalMoves.filter(m => m.san === parsed.castle);
+      } else if (parsed.from) {
+        candidates = legalMoves.filter(m => m.from === parsed.from && m.to === parsed.to);
+      } else {
+        candidates = legalMoves.filter(m => {
+          if (m.to !== parsed.to) return false;
+          if (parsed.piece && m.piece !== parsed.piece) return false;
+          if (!parsed.piece && m.piece !== 'p') return false;
+          if (parsed.fromFile && m.from[0] !== parsed.fromFile) return false;
+          return true;
+        });
+        if (!candidates.length && !parsed.piece) {
+          candidates = legalMoves.filter(m => m.to === parsed.to && (!parsed.fromFile || m.from[0] === parsed.fromFile));
+        }
+      }
+
+      if (candidates.length > 0) {
+        if (parsed.isCapture) {
+          const cap = candidates.filter(m => m.captured);
+          if (cap.length) candidates = cap;
+        }
+        const chosen = candidates[0];
+        playHuman(chosen.from, chosen.to, chosen.promotion ? parsed.promo : undefined);
+      } else {
+        const msg = `O lance ${clean} não é permitido nesta posição.`;
+        $('planText').textContent = msg;
+        speak(msg);
+      }
+    } else if (!game.game_over() && parsed.to) {
+      const wantPiece = parsed.piece || 'p';
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const sq = files[c] + (8 - r);
+          const p = game.get(sq);
+          if (p && p.color === human && p.type === wantPiece && getPremoveTargets(sq).includes(parsed.to)) {
+            setUserPremove(sq, parsed.to, parsed.promo);
+            render();
+            speak(`Premove agendado para ${parsed.to}.`);
+            return;
+          }
+        }
+      }
+      speak(`Não consegui agendar premove para ${parsed.to}.`);
+    }
+  }
+
+  function bootRecognition(singleShot = false) {
+    if (!SpeechRec) {
+      fatalBlocked = true;
+      userMicWanted = false;
+      updateUI('Navegador sem suporte a reconhecimento de voz', '', 'error');
+      return;
+    }
+    if (isRecognizing || isSpeaking) return;
+
+    try {
+      recognition = new SpeechRec();
+      recognition.lang = 'pt-BR';
+      recognition.continuous = !singleShot;
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        isRecognizing = true;
+        fatalBlocked = false;
+        updateUI(singleShot ? 'Fale seu lance agora…' : 'Ouvindo suas jogadas (contínuo)…', undefined, 'active');
+      };
+
+      recognition.onresult = event => {
+        const lastIdx = event.results.length - 1;
+        const res = event.results?.[lastIdx]?.[0]?.transcript || '';
+        if (res.trim()) processSpokenOrTyped(res.trim());
+      };
+
+      recognition.onerror = e => {
+        isRecognizing = false;
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          fatalBlocked = true;
+          userMicWanted = false;
+          const warn = $('fileProtoWarning');
+          if (warn) warn.hidden = false;
+          updateUI('Permissão de microfone bloqueada (use localhost ou digite abaixo)', '', 'error');
+        } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
+          updateUI(`Áudio aguardando (${e.error})…`, undefined, 'paused');
+        }
+      };
+
+      recognition.onend = () => {
+        isRecognizing = false;
+        if (!singleShot && userMicWanted && !fatalBlocked && !isSpeaking) {
+          keepMicAlive();
+        } else if (!userMicWanted) {
+          updateUI('Seu áudio desligado');
+        }
+      };
+
+      recognition.start();
+    } catch (err) {
+      isRecognizing = false;
+      if (userMicWanted && !fatalBlocked) {
+        restartTimer = setTimeout(() => bootRecognition(false), 1200);
+      }
+    }
+  }
+
+  function disableUserMic() {
+    userMicWanted = false;
+    if (restartTimer) clearTimeout(restartTimer);
+    if (recognition) {
+      try { recognition.abort(); } catch (e) {}
+    }
+    isRecognizing = false;
+    updateUI('Seu áudio desligado', '');
+  }
+
+  return {
+    toggleUserMic() {
+      if (userMicWanted) disableUserMic();
+      else {
+        fatalBlocked = false;
+        userMicWanted = true;
+        bootRecognition(false);
+      }
+    },
+    listenOnce() {
+      if (isSpeaking && 'speechSynthesis' in window) {
+        speakSeq++;
+        window.speechSynthesis.cancel();
+        isSpeaking = false;
+        setAvatarsSpeaking(false);
+      }
+      if (!isRecognizing) bootRecognition(true);
+    },
+    toggleAIVoice() {
+      aiVoiceEnabled = !aiVoiceEnabled;
+      if (!aiVoiceEnabled && 'speechSynthesis' in window) {
+        speakSeq++;
+        window.speechSynthesis.cancel();
+        isSpeaking = false;
+        setAvatarsSpeaking(false);
+      }
+      updateUI();
+    },
+    speak,
+    describeMovePt,
+    processSpokenOrTyped,
+    syncUI() { updateUI(); }
+  };
+})();
+
+// ============================================================================
+// 8. MODO PICTURE-IN-PICTURE (Com escapeHtml contra XSS)
+// ============================================================================
+let pipWindow = null;
+let popupWindow = null;
+
+function renderDialogueHtml() {
+  if (!dialogueLog.length) {
+    return '<div style="color:#9ca3af">Fale ou digite um lance para conversar com a IA…</div>';
+  }
+  return dialogueLog.map(item => {
+    const isAi = item.sender === 'IA';
+    const color = isAi ? '#fda4af' : '#67e8f9';
+    return `<div><b style="color:${color}">${escapeHtml(item.sender)}:</b> <span>${escapeHtml(item.text)}</span></div>`;
+  }).join('');
+}
+
+function syncPiPContent() {
+  const fbMove = $('pipFallbackMove');
+  const fbPoem = $('pipFallbackPoem');
+  const fbLog = $('pipFallbackLog');
+  if (fbMove) fbMove.textContent = currentAiMoveSummary;
+  if (fbPoem) fbPoem.innerHTML = currentPoemHtml;
+  if (fbLog) {
+    fbLog.innerHTML = renderDialogueHtml();
+    fbLog.scrollTop = fbLog.scrollHeight;
+  }
+
+  [pipWindow, popupWindow].forEach(win => {
+    if (win && !win.closed) {
+      const moveEl = win.document.getElementById('pipMove');
+      const poemEl = win.document.getElementById('pipPoem');
+      const logEl = win.document.getElementById('pipLog');
+      if (moveEl) moveEl.textContent = currentAiMoveSummary;
+      if (poemEl) poemEl.innerHTML = currentPoemHtml;
+      if (logEl) {
+        logEl.innerHTML = renderDialogueHtml();
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+    }
+  });
+}
+
+function buildPiPWindowContent(targetWin) {
+  targetWin.document.title = 'IA Rubi — Conversa Flutuante';
+  targetWin.document.body.innerHTML = `
+    <style>
+      *{box-sizing:border-box}
+      body{
+        margin:0;padding:12px;
+        background:radial-gradient(circle at top,#2b1620,#111218);
+        color:#f5f2f3;font:13px system-ui,-apple-system,sans-serif;
+        display:flex;flex-direction:column;gap:8px;height:100vh;
+      }
+      .top{display:flex;align-items:center;gap:10px}
+      .avatar{
+        width:44px;height:44px;border-radius:50%;
+        background:radial-gradient(circle at 30% 30%,#ff4d6d,#7f1d32);
+        border:2px solid #fda4af;display:flex;align-items:center;justify-content:center;
+        font-size:21px;flex-shrink:0;transition:transform .2s;
+      }
+      .avatar.speaking{animation:talk .4s infinite alternate;box-shadow:0 0 18px #fb7185}
+      @keyframes talk{from{transform:scale(1)}to{transform:scale(1.12)}}
+      .title{font-weight:700;color:#fda4af;font-size:12.5px}
+      .poem{
+        background:#1e1623;border:1px solid #592536;border-radius:9px;
+        padding:7px 9px;font-style:italic;line-height:1.35;color:#ffe4e6;font-size:12px;
+      }
+      .log{
+        flex:1;background:#12131b;border:1px solid #323546;border-radius:9px;
+        padding:7px 9px;overflow-y:auto;font-size:11.5px;display:flex;flex-direction:column;gap:4px;
+      }
+      .bar{display:flex;gap:5px}
+      input{
+        flex:1;background:#1f212e;color:#fff;border:1px solid #4b4e63;
+        border-radius:8px;padding:6px 8px;font-size:12px;
+      }
+      button{
+        background:#30313e;color:#fff;border:1px solid #555362;
+        border-radius:8px;padding:6px 9px;font-size:12px;cursor:pointer;font-weight:600;
+      }
+      .speak{background:#b91c35;border-color:#fda4af}
+    </style>
+    <div class="top">
+      <div class="avatar" id="pipAvatar">♛</div>
+      <div>
+        <div class="title" id="pipMove">${escapeHtml(currentAiMoveSummary)}</div>
+        <div style="font-size:11px;color:#a1a1aa">Fale ou digite aqui e a IA responde!</div>
+      </div>
+    </div>
+    <div class="poem" id="pipPoem">${currentPoemHtml}</div>
+    <div class="log" id="pipLog">${renderDialogueHtml()}</div>
+    <form class="bar" id="pipForm">
+      <button type="button" class="speak" id="pipMicBtn">🎤 Falar</button>
+      <input type="text" id="pipInput" placeholder="Ex: cavalo f3, e4, roque...">
+      <button type="submit">Enviar</button>
+    </form>
+  `;
+
+  const form = targetWin.document.getElementById('pipForm');
+  const inp = targetWin.document.getElementById('pipInput');
+  const mic = targetWin.document.getElementById('pipMicBtn');
+
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    if (inp.value.trim()) {
+      VoiceMode.processSpokenOrTyped(inp.value.trim());
+      inp.value = '';
+    }
+  });
+  mic.addEventListener('click', () => VoiceMode.listenOnce());
+}
+
+async function openPictureInPicture() {
+  if ('documentPictureInPicture' in window) {
+    try {
+      if (pipWindow && !pipWindow.closed) {
+        pipWindow.close();
+        pipWindow = null;
+        $('pipBtn').classList.remove('active-toggle');
+        return;
+      }
+
+      pipWindow = await window.documentPictureInPicture.requestWindow({
+        width: 360,
+        height: 310
+      });
+      buildPiPWindowContent(pipWindow);
+      $('pipBtn').classList.add('active-toggle');
+      pipWindow.addEventListener('pagehide', () => {
+        pipWindow = null;
+        $('pipBtn').classList.remove('active-toggle');
+      });
+      return;
+    } catch (e) {}
+  }
+
+  const fb = $('pipFallback');
+  const willShow = fb.hidden;
+  fb.hidden = !willShow;
+  $('pipBtn').classList.toggle('active-toggle', willShow);
+  syncPiPContent();
+}
+
+$('openPopupWinBtn').onclick = () => {
+  if (popupWindow && !popupWindow.closed) {
+    popupWindow.focus();
+    return;
+  }
+  popupWindow = window.open('', 'RubiChessPiP', 'width=370,height=340,resizable=yes');
+  if (popupWindow) buildPiPWindowContent(popupWindow);
+};
+
+(function makeFallbackDraggable() {
+  const box = $('pipFallback');
+  const handle = $('pipFallbackHeader');
+  let dragging = false, offX = 0, offY = 0;
+
+  handle.addEventListener('pointerdown', e => {
+    if (e.target.tagName === 'BUTTON') return;
+    dragging = true;
+    const rect = box.getBoundingClientRect();
+    offX = e.clientX - rect.left;
+    offY = e.clientY - rect.top;
+    box.style.right = 'auto';
+    box.style.bottom = 'auto';
+    box.style.left = rect.left + 'px';
+    box.style.top = rect.top + 'px';
+  });
+  window.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    box.style.left = Math.max(4, Math.min(window.innerWidth - box.offsetWidth - 4, e.clientX - offX)) + 'px';
+    box.style.top = Math.max(4, Math.min(window.innerHeight - box.offsetHeight - 4, e.clientY - offY)) + 'px';
+  });
+  window.addEventListener('pointerup', () => { dragging = false; });
+})();
+
+// ============================================================================
+// 9. ENGINE OFFLINE TURBINADA EM JS PURO (Com PV de Previsão)
+// ============================================================================
+let tt = new Map();
+let seen = new Map();
+let killers = [];
+let hist = {};
+let nodes = 0;
+let deadline = 0;
+
+const uci = m => m.from + m.to + (m.promotion || '');
+const key4 = g => g.fen().split(' ').slice(0, 4).join(' ');
+const centerBonus = (r, c) => 7 - (Math.abs(3.5 - r) + Math.abs(3.5 - c));
+
+function evaluateWhite(g) {
+  if (g.in_checkmate()) return g.turn() === 'w' ? -99000 : 99000;
+  if (g.in_draw()) return 0;
+
+  const b = g.board();
+  const pcs = [];
+  const mk = () => Array.from({ length: 8 }, () => []);
+  const pawns = { w: mk(), b: mk() };
+  let score = 0;
+  let phase = 0;
+  const bishops = { w: 0, b: 0 };
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = b[r][c];
+      if (!p) continue;
+      pcs.push([p, r, c]);
+      phase += { n: 1, b: 1, r: 2, q: 4 }[p.type] || 0;
+      if (p.type === 'p') pawns[p.color][c].push(r);
+    }
+  }
+
+  const endgame = phase <= 10;
+  for (const [p, r, c] of pcs) {
+    const sign = p.color === 'w' ? 1 : -1;
+    const t = p.type;
+    const center = centerBonus(r, c);
+    let pos = 0;
+    if (t === 'p') pos = (p.color === 'w' ? 6 - r : r - 1) * 8 + center * 2;
+    else if (t === 'n') pos = center * 11 + (r > 1 && r < 6 && c > 1 && c < 6 ? 14 : 0);
+    else if (t === 'b') { pos = center * 7; bishops[p.color]++; }
+    else if (t === 'r') pos = r === (p.color === 'w' ? 1 : 6) ? 16 : 0;
+    else if (t === 'q') pos = center * 4;
+    else pos = endgame ? center * 10 : -center * 6;
+    score += sign * (VAL[t] + pos);
+  }
+
+  if (bishops.w >= 2) score += 32;
+  if (bishops.b >= 2) score -= 32;
+
+  const bonus = [0, 6, 12, 22, 36, 58, 90];
+  for (const col of ['w', 'b']) {
+    const sign = col === 'w' ? 1 : -1;
+    const mine = pawns[col];
+    const enemy = pawns[col === 'w' ? 'b' : 'w'];
+    for (let f = 0; f < 8; f++) {
+      for (const r of mine[f]) {
+        if (mine[f].length > 1) score -= sign * 8;
+        if ((f === 0 || !mine[f - 1].length) && (f === 7 || !mine[f + 1].length)) score -= sign * 12;
+        let passed = true;
+        for (let ef = Math.max(0, f - 1); ef <= Math.min(7, f + 1) && passed; ef++) {
+          for (const er of enemy[ef]) {
+            if (col === 'w' ? er < r : er > r) { passed = false; break; }
+          }
+        }
+        if (passed) score += sign * bonus[col === 'w' ? 6 - r : r - 1];
+      }
+    }
+  }
+  return score;
+}
+
+function evaluateSide(g) {
+  const wScore = evaluateWhite(g);
+  return g.turn() === 'w' ? wScore : -wScore;
+}
+
+function moveScore(m, ttMove, ply) {
+  const code = uci(m);
+  if (code === ttMove) return 1e6;
+  let s = 0;
+  if (m.captured) s += 10000 + VAL[m.captured] * 10 - VAL[m.piece];
+  else {
+    const k = killers[ply];
+    if (k && (k[0] === code || k[1] === code)) s += 5000;
+    s += Math.min(hist[code] || 0, 4000);
+  }
+  if (m.promotion) s += 8000 + VAL[m.promotion];
+  if (m.flags.includes('k') || m.flags.includes('q')) s += 90;
+  if (m.san.includes('+')) s += 140;
+  return s;
+}
+
+function ordered(g, ttMove, ply) {
+  const ms = g.moves({ verbose: true });
+  for (const m of ms) m._s = moveScore(m, ttMove, ply);
+  return ms.sort((a, b) => b._s - a._s);
+}
+
+function qsearch(g, alpha, beta, ply) {
+  nodes++;
+  if ((nodes & 2047) === 0 && performance.now() > deadline) throw new Error('timeout');
+  const inCheck = g.in_check();
+  const all = g.moves({ verbose: true });
+  if (inCheck && !all.length) return -100000 + ply;
+  const stand = evaluateSide(g);
+  if (stand >= beta) return beta;
+  if (stand > alpha) alpha = stand;
+  const moves = (inCheck ? all : all.filter(m => m.captured || m.promotion))
+    .sort((a, b) => (VAL[b.captured] || 0) - (VAL[a.captured] || 0));
+  for (const m of moves) {
+    let score;
+    g.move(m);
+    try { score = -qsearch(g, -beta, -alpha, ply + 1); } finally { g.undo(); }
+    if (score >= beta) return beta;
+    if (score > alpha) alpha = score;
+  }
+  return alpha;
+}
+
+function search(g, depth, alpha, beta, ply) {
+  nodes++;
+  if ((nodes & 2047) === 0 && performance.now() > deadline) throw new Error('timeout');
+  const parts = g.fen().split(' ');
+  const key = parts.slice(0, 4).join(' ');
+  if (+parts[4] >= 100 || seen.get(key) > 0 || g.insufficient_material()) return 0;
+  const inCheck = g.in_check();
+  if (inCheck && ply < 32) depth++;
+  if (depth <= 0) return qsearch(g, alpha, beta, ply);
+
+  const oa = alpha;
+  const ob = beta;
+  const entry = tt.get(key);
+  const ttMove = entry ? entry.move : null;
+  if (entry && entry.depth >= depth) {
+    if (entry.flag === 'exact') return entry.score;
+    if (entry.flag === 'lower') alpha = Math.max(alpha, entry.score);
+    else beta = Math.min(beta, entry.score);
+    if (alpha >= beta) return entry.score;
+  }
+
+  const moves = ordered(g, ttMove, ply);
+  if (!moves.length) return inCheck ? -100000 + ply : 0;
+
+  let best = -Infinity;
+  let bestMove = null;
+  let i = 0;
+  seen.set(key, 1);
+
+  for (const m of moves) {
+    const quiet = !m.captured && !m.promotion;
+    let score;
+    g.move(m);
+    try {
+      if (i >= 4 && depth >= 3 && quiet && !inCheck) {
+        score = -search(g, depth - 2, -alpha - 1, -alpha, ply + 1);
+        if (score > alpha) score = -search(g, depth - 1, -beta, -alpha, ply + 1);
+      } else {
+        score = -search(g, depth - 1, -beta, -alpha, ply + 1);
+      }
+    } finally {
+      g.undo();
+    }
+    i++;
+    if (score > best) { best = score; bestMove = uci(m); }
+    if (score > alpha) alpha = score;
+    if (alpha >= beta) {
+      if (quiet) {
+        const c = uci(m);
+        const k = killers[ply] || (killers[ply] = []);
+        if (k[0] !== c) { k[1] = k[0]; k[0] = c; }
+        hist[c] = (hist[c] || 0) + depth * depth;
+      }
+      break;
+    }
+  }
+
+  seen.delete(key);
+  if (tt.size > MAX_TT) tt.clear();
+  tt.set(key, { depth, score: best, move: bestMove, flag: best <= oa ? 'upper' : best >= ob ? 'lower' : 'exact' });
+  return best;
+}
+
+function buildSeen(g) {
+  seen = new Map();
+  const t = new Chess();
+  seen.set(key4(t), 1);
+  for (const san of g.history()) {
+    t.move(san);
+    const k = key4(t);
+    seen.set(k, (seen.get(k) || 0) + 1);
+  }
+}
+
+function book(g) {
+  const h = g.history();
+  if (h.length > 5) return null;
+  const bookMap = {
+    '': ['e4', 'd4', 'Nf3', 'c4'],
+    'e4': ['e5', 'c5', 'e6', 'c6'],
+    'd4': ['d5', 'Nf6', 'e6'],
+    'Nf3': ['d5', 'Nf6'],
+    'c4': ['e5', 'Nf6'],
+    'e4 e5': ['Nf3', 'Bc4'],
+    'e4 e5 Nf3': ['Nc6', 'Nf6'],
+    'e4 c5': ['Nf3', 'Nc3'],
+    'e4 c5 Nf3': ['d6', 'Nc6', 'e6'],
+    'd4 d5': ['c4', 'Nf3'],
+    'd4 Nf6': ['c4', 'Nf3'],
+    'd4 Nf6 c4': ['e6', 'g6']
+  };
+  const opts = bookMap[h.join(' ')];
+  if (!opts) return null;
+  const san = opts[Math.random() * opts.length | 0];
+  return g.moves({ verbose: true }).find(m => m.san === san) || null;
+}
+
+function chooseMoveOffline(g, maxDepth, budget, token) {
+  const bMove = book(g);
+  if (bMove) return { move: bMove, score: evaluateSide(g), depth: 1, nodes: 1, isBook: true, replyUci: null };
+
+  nodes = 0;
+  deadline = performance.now() + budget;
+  tt.clear();
+  killers = [];
+  hist = {};
+  buildSeen(g);
+
+  let best = null;
+  let bestScore = 0;
+  let completed = 0;
+
+  for (let d = 1; d <= maxDepth; d++) {
+    if (token !== searchToken) break;
+    try {
+      let lb = null;
+      let ls = -Infinity;
+      let alpha = -Infinity;
+      for (const m of ordered(g, best ? uci(best) : null, 0)) {
+        let score;
+        g.move(m);
+        try { score = -search(g, d - 1, -Infinity, -alpha, 1); } finally { g.undo(); }
+        if (score > ls) { ls = score; lb = m; }
+        alpha = Math.max(alpha, ls);
+      }
+      if (lb) { best = lb; bestScore = ls; completed = d; }
+      if (Math.abs(bestScore) > 99000) break;
+    } catch (e) {
+      if (e.message !== 'timeout') throw e;
+      break;
+    }
+  }
+  if (!best) best = g.moves({ verbose: true })[0] || null;
+
+  // Extrai resposta prevista da TT após o melhor lance
+  let replyUci = null;
+  if (best) {
+    g.move(best);
+    const entry = tt.get(key4(g));
+    if (entry && entry.move) replyUci = entry.move;
+    g.undo();
+  }
+
+  return { move: best, score: bestScore, depth: completed, nodes, isBook: false, replyUci };
+}
+
+// ============================================================================
+// 10. MOTOR HÍBRIDO TURBO: STOCKFISH 19 + CAPTURA DE PREVISÃO (PV)
+// ============================================================================
+const SF_BASE = 'https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/';
+let sfWorker = null;
+let sfReady = false;
+let sfFailed = false;
+let sfPending = false;
+let sfCurrentToken = 0;
+let sfLastScore = 0;
+let sfLastDepth = 0;
+let sfLastNodes = 0;
+let sfLastPv = [];
+let sfConfigWait = false;
+let sfBootTimer = null;
+
+function fallbackToOffline() {
+  if (sfBootTimer) { clearTimeout(sfBootTimer); sfBootTimer = null; }
+  sfReady = false;
+  sfFailed = true;
+  if (sfWorker) {
+    try { sfWorker.terminate(); } catch (e) {}
+    sfWorker = null;
+  }
+  stats = 'IA Rubi Turbo (Offline)';
+  if (sfPending && thinking && sfCurrentToken === searchToken) {
+    runOfflineSearch(sfCurrentToken);
+  } else {
+    render();
+  }
+}
+
+function startStockfish() {
+  if (sfWorker || sfReady || sfFailed) return;
+
+  sfBootTimer = setTimeout(() => {
+    if (!sfReady) fallbackToOffline();
+  }, 3000);
+
+  const workerCode =
+    "self.Module={locateFile:function(path){return '" + SF_BASE + "'+path;}};" +
+    "importScripts('" + SF_BASE + "stockfish-19-lite-single.js');";
+  let url = null;
+  try {
+    const blob = new Blob([workerCode], { type: 'text/javascript' });
+    url = URL.createObjectURL(blob);
+    sfWorker = new Worker(url);
+    URL.revokeObjectURL(url);
+
+    sfWorker.onmessage = e => handleStockfishMessage(String(e.data || ''));
+    sfWorker.onerror = () => fallbackToOffline();
+    sfWorker.postMessage('uci');
+  } catch (e) {
+    if (url) URL.revokeObjectURL(url);
+    fallbackToOffline();
+  }
+}
+
+function handleStockfishMessage(line) {
+  if (line === 'uciok') {
+    sfWorker.postMessage('setoption name Hash value 64');
+    sfWorker.postMessage('isready');
+    return;
+  }
+  if (line === 'readyok') {
+    if (sfBootTimer) { clearTimeout(sfBootTimer); sfBootTimer = null; }
+    sfReady = true;
+    sfFailed = false;
+    stats = 'Stockfish 19 Turbo pronto';
+    if (sfPending && !sfConfigWait) runStockfishSearch();
+    else render();
+    return;
+  }
+  if (line.startsWith('info ')) {
+    const d = line.match(/\bdepth (\d+)/);
+    const n = line.match(/\bnodes (\d+)/);
+    const cp = line.match(/\bscore cp (-?\d+)/);
+    const mate = line.match(/\bscore mate (-?\d+)/);
+    const pv = line.match(/\bpv ([a-h1-8qrbn\s]+)/);
+    if (d) sfLastDepth = +d[1];
+    if (n) sfLastNodes = +n[1];
+    if (cp) sfLastScore = +cp[1];
+    if (mate) sfLastScore = (+mate[1] > 0 ? 99000 : -99000);
+    if (pv) sfLastPv = pv[1].trim().split(/\s+/);
+    if (thinking) $('engineStats').textContent = 'Stockfish · prof. ' + sfLastDepth;
+    return;
+  }
+  if (line.startsWith('bestmove ')) {
+    const token = sfCurrentToken;
+    if (token !== searchToken) return;
+    const u = line.split(/\s+/)[1];
+    thinking = false;
+    sfPending = false;
+    if (u && u !== '(none)' && u.length >= 4) {
+      const aiColor = game.turn();
+      const whiteScore = aiColor === 'w' ? sfLastScore : -sfLastScore;
+      const expectedHumanReply = sfLastPv.length >= 2 ? sfLastPv[1] : null;
+      stats = 'Stockfish 19 · prof. ' + sfLastDepth + ' · ' + sfLastNodes.toLocaleString('pt-BR') + ' nós';
+      finalizeAIMove(
+        { from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' },
+        whiteScore,
+        false,
+        expectedHumanReply
+      );
+    } else {
+      render();
+    }
+  }
+}
+
+function runStockfishSearch() {
+  if (!sfReady || !sfPending || sfCurrentToken !== searchToken) return;
+  const mode = $('depth').value;
+  sfConfigWait = true;
+
+  if (mode === 'gm') {
+    sfWorker.postMessage('setoption name UCI_LimitStrength value false');
+    sfWorker.postMessage('setoption name Skill Level value 20');
+  } else {
+    const elo = mode === 'quick' ? 1800 : mode === 'master' ? 2900 : 2300;
+    sfWorker.postMessage('setoption name UCI_LimitStrength value true');
+    sfWorker.postMessage('setoption name UCI_Elo value ' + elo);
+  }
+
+  const moveTime = mode === 'quick' ? 450 : mode === 'strong' ? 950 : mode === 'master' ? 1600 : 2200;
+  sfWorker.postMessage('isready');
+
+  const token = sfCurrentToken;
+  const waitReady = e => {
+    const line = String(e.data || '');
+    if (token !== searchToken) {
+      sfWorker.removeEventListener('message', waitReady);
+      sfConfigWait = false;
+      return;
+    }
+    if (line !== 'readyok') return;
+    sfWorker.removeEventListener('message', waitReady);
+    sfConfigWait = false;
+    sfLastScore = 0;
+    sfLastDepth = 0;
+    sfLastNodes = 0;
+    sfLastPv = [];
+    sfWorker.postMessage('position fen ' + game.fen());
+    sfWorker.postMessage('go movetime ' + moveTime);
+  };
+  sfWorker.addEventListener('message', waitReady);
+}
+
+function runOfflineSearch(token) {
+  setTimeout(() => {
+    if (token !== searchToken || game.game_over() || game.turn() === human) return;
+    const mode = $('depth').value;
+    const maxD = mode === 'quick' ? 3 : mode === 'strong' ? 4 : 5;
+    const budget = mode === 'quick' ? 350 : mode === 'strong' ? 750 : mode === 'master' ? 1200 : 1700;
+    const res = chooseMoveOffline(game, maxD, budget, token);
+    if (token !== searchToken || !res.move) return;
+    thinking = false;
+    sfPending = false;
+    const aiColor = game.turn();
+    const whiteScore = aiColor === 'w' ? res.score : -res.score;
+    stats = `IA Rubi Turbo · prof. ${res.depth} · ${res.nodes.toLocaleString('pt-BR')} nós`;
+    finalizeAIMove(
+      { from: res.move.from, to: res.move.to, promotion: res.move.promotion || 'q' },
+      whiteScore,
+      res.isBook,
+      res.replyUci
+    );
+  }, 25);
+}
+
+// ============================================================================
+// 11. SISTEMA DE AVALIAÇÃO DE LANCES (1 A 10 CONSISTENTE)
+// ============================================================================
+function gradeMove(beforeStaticEval, afterStaticEval, moverColor, moveObj, isBookMove) {
+  const plyCount = game.history().length;
+  if (isBookMove || (plyCount <= 6 && !moveObj.captured && !moveObj.san.includes('+'))) {
+    return { grade: 5, label: 'Abertura / Livro 📖', css: 'g-5' };
+  }
+
+  const sign = moverColor === 'w' ? 1 : -1;
+  const delta = (afterStaticEval - beforeStaticEval) * sign;
+
+  if (game.in_checkmate()) return { grade: 10, label: 'Brilhante!! Xeque-mate', css: 'g-10' };
+  if (delta >= 140) return { grade: 10, label: 'Brilhante!!', css: 'g-10' };
+  if (delta >= 65) return { grade: 9, label: 'Ótimo!', css: 'g-9' };
+  if (delta >= 15) return { grade: 8, label: 'Excelente', css: 'g-8' };
+  if (delta >= -35) return { grade: 7, label: 'Bom', css: 'g-7' };
+  if (delta >= -85) return { grade: 6, label: 'Imprecisão', css: 'g-6' };
+  if (delta >= -145) return { grade: 4, label: 'Duvidoso ?!', css: 'g-4' };
+  if (delta >= -260) return { grade: 3, label: 'Erro ?', css: 'g-3' };
+  if (delta >= -400) return { grade: 2, label: 'Erro Grave ?', css: 'g-2' };
+  return { grade: 1, label: 'Gafe ??', css: 'g-1' };
+}
+
+function recordGrade(moveObj, beforeEval, afterEval, isBookMove = false) {
+  const info = gradeMove(beforeEval, afterEval, moveObj.color, moveObj, isBookMove);
+  const entry = {
+    san: moveObj.san,
+    color: moveObj.color,
+    grade: info.grade,
+    label: info.label,
+    css: info.css,
+    to: moveObj.to
+  };
+  moveGrades.push(entry);
+  lastMoveGrade = entry;
+  return entry;
+}
+
+// ============================================================================
+// 12. PREMOVE DO JOGADOR & ANTECIPAÇÃO TÁTICA DA IA
+// ============================================================================
+function getPremoveTargets(fromSq) {
+  const p = game.get(fromSq);
+  if (!p || p.color !== human) return [];
+  const f0 = files.indexOf(fromSq[0]);
+  const r0 = 8 - parseInt(fromSq[1], 10);
+  const targets = [];
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      if (r === r0 && c === f0) continue;
+      const df = Math.abs(c - f0);
+      const dr = Math.abs(r - r0);
+      const dir = human === 'w' ? -1 : 1;
+      let ok = false;
+
+      if (p.type === 'p') {
+        const startRank = human === 'w' ? 6 : 1;
+        if (c === f0 && (r - r0 === dir || (r0 === startRank && r - r0 === 2 * dir))) ok = true;
+        if (df === 1 && r - r0 === dir) ok = true;
+      } else if (p.type === 'n') {
+        ok = (df === 1 && dr === 2) || (df === 2 && dr === 1);
+      } else if (p.type === 'b') {
+        ok = df === dr;
+      } else if (p.type === 'r') {
+        ok = df === 0 || dr === 0;
+      } else if (p.type === 'q') {
+        ok = df === dr || df === 0 || dr === 0;
+      } else if (p.type === 'k') {
+        ok = (df <= 1 && dr <= 1) || (dr === 0 && df === 2 && (r0 === 7 || r0 === 0));
+      }
+
+      if (ok) targets.push(files[c] + (8 - r));
+    }
+  }
+  return targets;
+}
+
+function setUserPremove(from, to, promotion) {
+  userPremove = { from, to, promotion };
+  $('userPremovePill').hidden = false;
+  $('userPremovePill').textContent = `Premove: ${from} → ${to}`;
+  $('clearPremove').hidden = false;
+  Sound.premove();
+}
+
+function clearUserPremove() {
+  userPremove = null;
+  $('userPremovePill').hidden = true;
+  $('clearPremove').hidden = true;
+  render();
+}
+
+function prepareAiPremove() {
+  if (!aiPremoveEnabled) {
+    aiPremove = null;
+    return;
+  }
+  aiPremove = null;
+  if (game.game_over() || game.turn() !== human) return;
+
+  const humanMoves = game.moves({ verbose: true });
+  const threats = humanMoves
+    .filter(m => m.captured && m.captured !== 'p')
+    .sort((a, b) => VAL[b.captured] - VAL[a.captured]);
+
+  for (const threat of threats) {
+    const sim = new Chess(game.fen());
+    const played = sim.move({ from: threat.from, to: threat.to, promotion: threat.promotion || 'q' });
+    if (!played) continue;
+
+    const recaptures = sim.moves({ verbose: true })
+      .filter(m => m.to === threat.to && m.captured)
+      .sort((a, b) => {
+        const prefA = a.piece === 'p' ? 0 : a.piece === 'q' ? 1 : 2;
+        const prefB = b.piece === 'p' ? 0 : b.piece === 'q' ? 1 : 2;
+        return prefA - prefB;
+      });
+
+    if (recaptures.length > 0) {
+      const bestRecap = recaptures[0];
+      const victimName = PIECE_NAMES[threat.captured] || 'peça';
+      const recapName = PIECE_NAMES[bestRecap.piece] || 'peça';
+      aiPremove = {
+        triggerTo: threat.to,
+        replyFrom: bestRecap.from,
+        replyTo: bestRecap.to,
+        replyPromo: bestRecap.promotion || 'q',
+        reason: `Se você capturar o ${victimName} em ${threat.to}, a IA recaptura instantaneamente com ${recapName} (${bestRecap.from}→${bestRecap.to}).`
+      };
+      break;
+    }
+  }
+}
+
+// ============================================================================
+// 13. FLUXO DE JOGADAS (HUMANO E IA + 4 AVALIADORES + SETAS + VOZ)
+// ============================================================================
+function playMoveSound(moveObj) {
+  if (game.game_over()) Sound.end();
+  else if (game.in_check()) Sound.check();
+  else if (moveObj.captured) Sound.capture();
+  else Sound.move();
+}
+
+function updatePoemCard(moveObj, gradeInfo, isInstantRecapture = false) {
+  const poem = buildPoeticExplanation(moveObj, gradeInfo, isInstantRecapture);
+  const pieceCap = PIECE_NAMES_CAP[moveObj.piece] || 'Peça';
+  currentAiMoveSummary = `IA: ${pieceCap} em ${moveObj.to} (${moveObj.san}) · Nota ${gradeInfo.grade}/10`;
+  currentPoemHtml = poem.html;
+
+  $('poemTitle').textContent = `${currentAiMoveSummary} — ${gradeInfo.label}`;
+  $('poemVerse').innerHTML = poem.html;
+  syncPiPContent();
+  return poem;
+}
+
+function playHuman(from, to, promo) {
+  const beforeEval = evaluateWhite(game);
+  const made = game.move({ from, to, promotion: promo });
+  if (!made) return false;
+
+  const afterEval = evaluateWhite(game);
+  const gradeInfo = recordGrade(made, beforeEval, afterEval, false);
+
+  lastMove = { from: made.from, to: made.to };
+  lastLandedSq = made.to;
+  userArrows = [];
+  forecastArrow = null;
+  selected = null;
+  pendingPromo = null;
+  $('promo').hidden = true;
+  playMoveSound(made);
+
+  updateFourEvaluators(afterEval, 'IA analisando resposta…', afterEval);
+
+  $('planText').innerHTML =
+    `Você jogou <b>${made.san}</b> — Nota <b>${gradeInfo.grade}/10 (${gradeInfo.label})</b>.`;
+
+  saveGame();
+  render();
+
+  if (game.in_checkmate()) {
+    aiPremove = null;
+    VoiceMode.speak('Xeque-mate! Parabéns, você venceu a partida.');
+    render();
+    return true;
+  }
+
+  if (!game.game_over()) {
+    if (aiPremoveEnabled && aiPremove && made.to === aiPremove.triggerTo) {
+      const snap = { ...aiPremove };
+      aiPremove = null;
+      thinking = true;
+      render();
+      setTimeout(() => {
+        if (game.game_over() || game.turn() === human) return;
+        thinking = false;
+        const aiBefore = evaluateWhite(game);
+        const instant = game.move({
+          from: snap.replyFrom,
+          to: snap.replyTo,
+          promotion: snap.replyPromo
+        });
+        if (instant) {
+          const aiAfter = evaluateWhite(game);
+          const aiGrade = recordGrade(instant, aiBefore, aiAfter, false);
+          lastMove = { from: instant.from, to: instant.to };
+          lastLandedSq = instant.to;
+          playMoveSound(instant);
+          stats = 'Premove da IA executado (60ms)';
+
+          updateFourEvaluators(aiAfter, 'Recaptura tática imediata', aiAfter);
+          const poem = updatePoemCard(instant, aiGrade, true);
+          $('planText').innerHTML =
+            `⚡ <b>Premove da IA executado!</b> Recapturou com <b>${instant.san}</b> — Nota <b>${aiGrade.grade}/10</b>.`;
+
+          prepareAiPremove();
+          saveGame();
+          render();
+
+          const spokenMove = VoiceMode.describeMovePt(instant);
+          VoiceMode.speak(`${spokenMove} ${poem.plain}`);
+          tryExecuteUserPremove();
+        } else {
+          aiMove();
+        }
+      }, 60);
+    } else {
+      aiPremove = null;
+      setTimeout(() => aiMove(), 35);
+    }
+  } else {
+    aiPremove = null;
+    VoiceMode.speak('Fim de jogo, empate!');
+    render();
+  }
+  return true;
+}
+
+function aiMove() {
+  if (game.game_over() || game.turn() === human || thinking) return;
+  thinking = true;
+  sfCurrentToken = ++searchToken;
+  sfPending = true;
+  sfLastScore = 0;
+  sfLastDepth = 0;
+  sfLastNodes = 0;
+  sfLastPv = [];
+  render();
+
+  if (sfReady) {
+    $('engineStats').textContent = 'Stockfish calculando…';
+    runStockfishSearch();
+  } else if (sfFailed) {
+    $('engineStats').textContent = 'IA Rubi Turbo calculando…';
+    runOfflineSearch(sfCurrentToken);
+  } else {
+    $('engineStats').textContent = 'Conectando Stockfish…';
+    startStockfish();
+  }
+}
+
+function finalizeAIMove(moveSpec, whiteScore, isBookMove, expectedReplyUci = null) {
+  const beforeStaticEval = evaluateWhite(game);
+  const made = game.move(moveSpec);
+  if (made) {
+    const afterStaticEval = evaluateWhite(game);
+    const engineCp = Number.isFinite(whiteScore) && whiteScore !== 0 ? whiteScore : afterStaticEval;
+    const gradeInfo = recordGrade(made, beforeStaticEval, afterStaticEval, isBookMove);
+
+    lastMove = { from: made.from, to: made.to };
+    lastLandedSq = made.to;
+    playMoveSound(made);
+
+    // Configura seta e texto do Avaliador 2 (Prevendo as Posições)
+    let pvLabel = 'Posição consolidada';
+    forecastArrow = null;
+    if (expectedReplyUci && expectedReplyUci.length >= 4) {
+      const rFrom = expectedReplyUci.slice(0, 2);
+      const rTo = expectedReplyUci.slice(2, 4);
+      const legalReply = game.moves({ verbose: true }).find(m => m.from === rFrom && m.to === rTo);
+      if (legalReply) {
+        forecastArrow = { from: rFrom, to: rTo };
+        pvLabel = `Espera-se: ${legalReply.san} (${rFrom}→${rTo})`;
+      }
+    } else {
+      // Fallback: sugere a melhor resposta imediata do jogador
+      const replies = ordered(game, null, 0);
+      if (replies.length) {
+        forecastArrow = { from: replies[0].from, to: replies[0].to };
+        pvLabel = `Provável resposta: ${replies[0].san}`;
+      }
+    }
+
+    updateFourEvaluators(engineCp, pvLabel, engineCp);
+
+    const poem = updatePoemCard(made, gradeInfo, false);
+    const formattedEval = (engineCp / 100 > 0 ? '+' : '') + (engineCp / 100).toFixed(1);
+    $('planText').innerHTML =
+      `IA jogou <b>${made.san}</b> — Nota <b>${gradeInfo.grade}/10 (${gradeInfo.label})</b> · Avaliação: <b>${formattedEval}</b>.`;
+
+    prepareAiPremove();
+    saveGame();
+
+    const spokenMove = VoiceMode.describeMovePt(made);
+    VoiceMode.speak(`${spokenMove} ${poem.plain}`);
+  }
+  render();
+  tryExecuteUserPremove();
+}
+
+function tryExecuteUserPremove() {
+  if (!userPremove || game.game_over() || game.turn() !== human || thinking) return;
+  const pm = { ...userPremove };
+  clearUserPremove();
+
+  const legal = game.moves({ verbose: true }).find(m => m.from === pm.from && m.to === pm.to);
+  if (legal) {
+    setTimeout(() => {
+      playHuman(pm.from, pm.to, legal.promotion ? (pm.promotion || 'q') : undefined);
+    }, 45);
+  } else {
+    $('planText').textContent = 'Premove cancelado automaticamente (lance ficou ilegal).';
+  }
+}
+
+// ============================================================================
+// 14. INTERAÇÃO COM O TABULEIRO (Clique, Arrastar Peças + Setas com Botão Direito)
+// ============================================================================
+let dragState = null;
+let rightArrowStartSq = null;
+
+function cleanupDrag() {
+  if (dragState) {
+    if (dragState.ghost && dragState.ghost.parentNode) dragState.ghost.remove();
+    dragState = null;
+  }
+  document.querySelectorAll('.drag-ghost').forEach(el => el.remove());
+  document.querySelectorAll('.dragging-origin').forEach(el => el.classList.remove('dragging-origin'));
+}
+
+function handleSquareAction(sq) {
+  if (pendingPromo || game.game_over()) return;
+  if (userArrows.length) {
+    userArrows = [];
+    renderArrows();
+  }
+  const isHumanTurn = game.turn() === human && !thinking;
+  const p = game.get(sq);
+
+  if (isHumanTurn) {
+    if (selected) {
+      const mv = game.moves({ square: selected, verbose: true }).filter(m => m.to === sq);
+      if (mv.length) {
+        if (mv[0].promotion) {
+          pendingPromo = { from: selected, to: sq };
+          $('promo').hidden = false;
+          render();
+          return;
+        }
+        playHuman(selected, sq);
+        return;
+      }
+      if (sq === selected) {
+        selected = null;
+        render();
+        return;
+      }
+    }
+    selected = (p && p.color === human) ? sq : null;
+    render();
+  } else {
+    if (selected) {
+      if (sq === selected) {
+        selected = null;
+        render();
+        return;
+      }
+      const targets = getPremoveTargets(selected);
+      if (targets.includes(sq)) {
+        const piece = game.get(selected);
+        const isPromo = piece && piece.type === 'p' && (sq[1] === '8' || sq[1] === '1');
+        setUserPremove(selected, sq, isPromo ? 'q' : undefined);
+        selected = null;
+        render();
+        return;
+      }
+    }
+    selected = (p && p.color === human) ? sq : null;
+    render();
+  }
+}
+
+function setupDragEvents(btn, sq) {
+  btn.addEventListener('pointerdown', e => {
+    if (e.button === 2) {
+      e.preventDefault();
+      rightArrowStartSq = sq;
+      return;
+    }
+    if (e.button !== 0 || pendingPromo || game.game_over()) return;
+    const p = game.get(sq);
+    if (!p || p.color !== human) return;
+
+    cleanupDrag();
+    dragState = {
+      from: sq,
+      piece: p,
+      ghost: null,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY
+    };
+  });
+}
+
+window.addEventListener('pointermove', e => {
+  if (!dragState) return;
+  const dist = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
+
+  if (!dragState.moved) {
+    if (dist <= 6) return;
+    dragState.moved = true;
+    selected = dragState.from;
+    render();
+
+    const originBtn = $('board').querySelector(`[data-sq="${dragState.from}"]`);
+    if (originBtn) originBtn.classList.add('dragging-origin');
+
+    const ghost = document.createElement('div');
+    ghost.className = 'drag-ghost';
+    ghost.innerHTML = getPieceSvg(dragState.piece.color, dragState.piece.type);
+    document.body.appendChild(ghost);
+    dragState.ghost = ghost;
+  }
+
+  if (dragState.ghost) {
+    dragState.ghost.style.left = e.clientX + 'px';
+    dragState.ghost.style.top = e.clientY + 'px';
+  }
+});
+
+window.addEventListener('pointerup', e => {
+  // Finaliza seta personalizada com botão direito
+  if (e.button === 2 && rightArrowStartSq) {
+    const startSq = rightArrowStartSq;
+    rightArrowStartSq = null;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const targetBtn = el ? el.closest('.square') : null;
+    const endSq = targetBtn?.dataset?.sq;
+
+    if (endSq && endSq !== startSq) {
+      const idx = userArrows.findIndex(a => a.from === startSq && a.to === endSq);
+      if (idx >= 0) userArrows.splice(idx, 1);
+      else userArrows.push({ from: startSq, to: endSq });
+      renderArrows();
+    } else {
+      cleanupDrag();
+      selected = null;
+      userArrows = [];
+      clearUserPremove();
+      render();
+    }
+    return;
+  }
+
+  if (!dragState) return;
+  const { from, moved } = dragState;
+  cleanupDrag();
+
+  if (!moved) return;
+
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const targetBtn = el ? el.closest('.square') : null;
+  if (!targetBtn || !targetBtn.dataset.sq) {
+    render();
+    return;
+  }
+  const to = targetBtn.dataset.sq;
+  if (from === to) {
+    render();
+    return;
+  }
+
+  const isHumanTurn = game.turn() === human && !thinking;
+  if (isHumanTurn) {
+    const mv = game.moves({ square: from, verbose: true }).filter(m => m.to === to);
+    if (mv.length) {
+      if (mv[0].promotion) {
+        pendingPromo = { from, to };
+        $('promo').hidden = false;
+        render();
+      } else {
+        playHuman(from, to);
+      }
+    } else {
+      render();
+    }
+  } else {
+    const targets = getPremoveTargets(from);
+    if (targets.includes(to)) {
+      const piece = game.get(from);
+      const isPromo = piece && piece.type === 'p' && (to[1] === '8' || to[1] === '1');
+      setUserPremove(from, to, isPromo ? 'q' : undefined);
+      selected = null;
+    }
+    render();
+  }
+});
+
+window.addEventListener('pointercancel', () => { cleanupDrag(); rightArrowStartSq = null; });
+window.addEventListener('blur', () => { cleanupDrag(); rightArrowStartSq = null; });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) cleanupDrag();
+});
+
+// ============================================================================
+// 15. RENDERIZAÇÃO DO TABULEIRO E INTERFACE
+// ============================================================================
+function render() {
+  cleanupDrag();
+  const board = $('board');
+  board.innerHTML = '';
+
+  const isHumanTurn = game.turn() === human && !thinking;
+  const targets = selected
+    ? (isHumanTurn ? game.moves({ square: selected, verbose: true }).map(m => m.to) : getPremoveTargets(selected))
+    : [];
+
+  const idx = human === 'w' ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
+
+  for (const r of idx) {
+    for (const c of idx) {
+      const sq = files[c] + (8 - r);
+      const p = game.get(sq);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.sq = sq;
+      btn.className = 'square ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
+
+      const pieceDesc = p ? `, ${PIECE_NAMES_CAP[p.type]} ${p.color === 'w' ? 'branco' : 'preto'}` : '';
+      btn.setAttribute('aria-label', `Casa ${sq}${pieceDesc}`);
+
+      if (selected === sq) btn.classList.add('selected');
+      if (targets.includes(sq)) {
+        if (isHumanTurn) btn.classList.add(p ? 'capture' : 'target');
+        else btn.classList.add('premove-target');
+      }
+      if (lastMove?.from === sq) btn.classList.add('last-from');
+      if (lastMove?.to === sq) btn.classList.add('last-to');
+
+      if (userPremove?.from === sq) btn.classList.add('premove-from');
+      if (userPremove?.to === sq) btn.classList.add('premove-to');
+
+      if (aiPremoveEnabled && aiPremove && (aiPremove.triggerTo === sq || aiPremove.replyFrom === sq)) {
+        btn.classList.add('ai-premove-sq');
+      }
+
+      if (p) {
+        const wrap = document.createElement('div');
+        wrap.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;justify-content:center;pointer-events:none';
+        wrap.innerHTML = getPieceSvg(p.color, p.type);
+        if (lastLandedSq === sq) {
+          const svgEl = wrap.querySelector('.piece-svg');
+          if (svgEl) svgEl.classList.add('piece-land');
+        }
+        btn.appendChild(wrap);
+      }
+
+      if (lastMoveGrade && lastMoveGrade.to === sq) {
+        const badge = document.createElement('span');
+        badge.className = `grade-badge ${lastMoveGrade.css}`;
+        badge.textContent = lastMoveGrade.grade;
+        badge.title = `Nota ${lastMoveGrade.grade}/10 — ${lastMoveGrade.label}`;
+        btn.appendChild(badge);
+      }
+
+      if (sq[0] === (human === 'w' ? 'a' : 'h')) {
+        const s = document.createElement('span');
+        s.className = 'coord rank';
+        s.textContent = 8 - r;
+        btn.appendChild(s);
+      }
+      if (sq[1] === (human === 'w' ? '1' : '8')) {
+        const s = document.createElement('span');
+        s.className = 'coord file';
+        s.textContent = files[c];
+        btn.appendChild(s);
+      }
+
+      btn.onclick = () => handleSquareAction(sq);
+      setupDragEvents(btn, sq);
+      board.appendChild(btn);
+    }
+  }
+
+  lastLandedSq = null;
+  renderArrows();
+
+  const movesEl = $('moves');
+  if (!moveGrades.length) {
+    const hs = game.history();
+    movesEl.textContent = hs.length ? hs.join(' ') : '—';
+  } else {
+    movesEl.innerHTML = '';
+    const slice = moveGrades.slice(-20);
+    const offset = Math.max(0, moveGrades.length - 20);
+    slice.forEach((item, i) => {
+      const chip = document.createElement('span');
+      chip.className = 'move-chip';
+      const plyIdx = offset + i + 1;
+      const prefix = item.color === 'w' ? `${Math.ceil(plyIdx / 2)}.` : '';
+      chip.innerHTML = `<b>${escapeHtml(prefix + item.san)}</b> <span class="chip-dot ${item.css}">${item.grade}</span>`;
+      chip.title = `${item.label} (${item.grade}/10)`;
+      movesEl.appendChild(chip);
+    });
+    movesEl.scrollTop = movesEl.scrollHeight;
+  }
+
+  $('statusText').textContent = game.in_checkmate()
+    ? 'Xeque-mate! ' + (game.turn() === human ? 'A IA venceu.' : 'Você venceu!')
+    : game.in_draw()
+      ? 'Empate!'
+      : game.in_check()
+        ? (game.turn() === human ? 'Sua vez' : 'Vez da IA') + ' — Xeque!'
+        : game.turn() === human
+          ? 'Sua vez.'
+          : 'IA pensando… (Premove liberado)';
+
+  if (aiPremoveEnabled && aiPremove && game.turn() === human && !game.game_over()) {
+    $('aiPremovePill').hidden = false;
+    $('aiPremovePill').textContent = '⚡ IA armou premove de recaptura';
+    $('aiPremovePill').title = aiPremove.reason;
+  } else {
+    $('aiPremovePill').hidden = true;
+  }
+
+  $('undo').disabled = !game.history().length || thinking;
+  $('engineStats').textContent = thinking ? 'Calculando…' : game.game_over() ? 'Partida encerrada' : stats;
+  $('thinking').hidden = !thinking;
+  syncPiPContent();
+}
+
+// ============================================================================
+// 16. CONTROLES, EVENTOS E PERSISTÊNCIA (Autosave)
+// ============================================================================
+document.querySelectorAll('#promo [data-p]').forEach(b => {
+  b.onclick = () => pendingPromo && playHuman(pendingPromo.from, pendingPromo.to, b.dataset.p);
+});
+
+$('board').addEventListener('contextmenu', e => e.preventDefault());
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    selected = null;
+    userArrows = [];
+    clearUserPremove();
+    render();
+  }
+});
+
+$('clearPremove').onclick = clearUserPremove;
+
+$('toggleArrowsBtn').onclick = () => {
+  arrowsEnabled = !arrowsEnabled;
+  $('toggleArrowsBtn').textContent = arrowsEnabled ? '🏹 Setas: ON' : '🏹 Setas: OFF';
+  $('toggleArrowsBtn').classList.toggle('active-toggle', arrowsEnabled);
+  renderArrows();
+};
+
+function syncAiPremoveBtn() {
+  const btn = $('toggleAiPremove');
+  btn.textContent = aiPremoveEnabled ? '⚡ Premove IA: ON' : '⚡ Premove IA: OFF';
+  btn.classList.toggle('active-toggle', aiPremoveEnabled);
+}
+
+$('toggleAiPremove').onclick = () => {
+  aiPremoveEnabled = !aiPremoveEnabled;
+  syncAiPremoveBtn();
+  if (!aiPremoveEnabled) {
+    aiPremove = null;
+    $('aiPremovePill').hidden = true;
+  } else {
+    prepareAiPremove();
+  }
+  saveGame();
+  render();
+};
+
+$('quickCmdForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const inp = $('quickCmdInput');
+  if (inp.value.trim()) {
+    VoiceMode.processSpokenOrTyped(inp.value.trim());
+    inp.value = '';
+  }
+});
+
+$('pipFallbackSendBtn').onclick = () => {
+  const inp = $('pipFallbackInput');
+  if (inp.value.trim()) {
+    VoiceMode.processSpokenOrTyped(inp.value.trim());
+    inp.value = '';
+  }
+};
+$('pipFallbackInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') $('pipFallbackSendBtn').click();
+});
+$('pipFallbackSpeakBtn').onclick = () => VoiceMode.listenOnce();
+
+$('installAppBtn').onclick = async () => {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    if (outcome === 'accepted') $('installAppBtn').textContent = '✅ App Instalado';
+    deferredInstallPrompt = null;
+  } else {
+    $('planText').innerHTML =
+      '📲 <b>Como instalar:</b> No Chrome/Edge clique no ícone de instalação na barra de endereços (ou <b>Menu ⋮ → Salvar e compartilhar → Instalar página como app</b>). No celular, toque em <b>Compartilhar → Adicionar à Tela de Início</b>.';
+  }
+};
+
+$('micToggleBtn').onclick = () => VoiceMode.toggleUserMic();
+$('aiVoiceToggleBtn').onclick = () => VoiceMode.toggleAIVoice();
+$('testVoiceBtn').onclick = () => {
+  Sound.check();
+  VoiceMode.speak('Olá! O áudio e a voz da IA Rubi estão funcionando perfeitamente.');
+};
+$('pushTalkBtn').onclick = () => VoiceMode.listenOnce();
+$('pipBtn').onclick = openPictureInPicture;
+$('closePipFallback').onclick = () => {
+  $('pipFallback').hidden = true;
+  $('pipBtn').classList.remove('active-toggle');
+};
+
+$('muteBtn').onclick = () => {
+  const m = Sound.toggle();
+  $('muteBtn').textContent = m ? '🔇 Sons: OFF' : '🔊 Sons: ON';
+  $('muteBtn').classList.toggle('active-toggle', !m);
+  if (!m) Sound.move();
+};
+
+function saveGame() {
+  try {
+    localStorage.setItem('rubiChessSaveV7', JSON.stringify({
+      pgn: game.pgn(),
+      human,
+      lastMove,
+      lastMoveGrade,
+      moveGrades: moveGrades.slice(-40),
+      depth: $('depth').value,
+      aiPremoveEnabled
+    }));
+    $('saveState').textContent = 'Autosave salvo';
+  } catch (e) {
+    $('saveState').textContent = 'Autosave indisponível';
+  }
+}
+
+function loadSaved() {
+  try {
+    const data = JSON.parse(localStorage.getItem('rubiChessSaveV7') || 'null');
+    if (!data || typeof data.pgn !== 'string') return false;
+    const t = new Chess();
+    if (data.pgn && !t.load_pgn(data.pgn)) return false;
+    game = t;
+    human = data.human === 'b' ? 'b' : 'w';
+    $('color').value = human;
+    lastMove = data.lastMove || null;
+    lastMoveGrade = data.lastMoveGrade || null;
+    moveGrades = Array.isArray(data.moveGrades) ? data.moveGrades : [];
+    if (data.depth) $('depth').value = data.depth;
+    if (typeof data.aiPremoveEnabled === 'boolean') aiPremoveEnabled = data.aiPremoveEnabled;
+    syncAiPremoveBtn();
+    prepareAiPremove();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function newGame() {
+  searchToken++;
+  thinking = false;
+  sfPending = false;
+  human = $('color').value;
+  game = new Chess();
+  selected = null;
+  lastMove = null;
+  lastLandedSq = null;
+  lastMoveGrade = null;
+  moveGrades = [];
+  userArrows = [];
+  forecastArrow = null;
+  pendingPromo = null;
+  userPremove = null;
+  aiPremove = null;
+  stats = sfReady ? 'Stockfish 19 Turbo pronto' : sfFailed ? 'IA Rubi Turbo pronta' : 'Iniciando motor…';
+  $('promo').hidden = true;
+  $('userPremovePill').hidden = true;
+  $('clearPremove').hidden = true;
+  tt.clear();
+
+  currentAiMoveSummary = 'Nova partida iniciada';
+  currentPoemHtml = '"No tabuleiro de rubi o duelo vai começar,<br>faça seu primeiro lance que eu já vou rimar!"';
+  $('poemTitle').textContent = 'Mente Poética da IA Rubi';
+  $('poemVerse').innerHTML = currentPoemHtml;
+  $('planText').textContent = 'Partida iniciada! Clique, arraste ou fale sua jogada.';
+
+  updateFourEvaluators(0, 'Aguardando lance…', 0);
+  saveGame();
+  render();
+  VoiceMode.speak(human === 'w' ? 'Nova partida iniciada. Sua vez.' : 'Nova partida iniciada. Eu começo.');
+  if (human === 'b') setTimeout(() => aiMove(), 150);
+}
+
+$('new').onclick = newGame;
+$('color').onchange = newGame;
+$('depth').onchange = saveGame;
+
+$('undo').onclick = () => {
+  if (thinking || !game.history().length) return;
+  searchToken++;
+  game.undo();
+  moveGrades.pop();
+  if (game.turn() !== human && game.history().length) {
+    game.undo();
+    moveGrades.pop();
+  }
+  const l = game.history({ verbose: true }).pop();
+  lastMove = l ? { from: l.from, to: l.to } : null;
+  lastLandedSq = null;
+  lastMoveGrade = moveGrades.length ? moveGrades[moveGrades.length - 1] : null;
+  userArrows = [];
+  forecastArrow = null;
+  selected = null;
+  pendingPromo = null;
+  clearUserPremove();
+  $('promo').hidden = true;
+  prepareAiPremove();
+  updateFourEvaluators(evaluateWhite(game), 'Posição restaurada', evaluateWhite(game));
+  saveGame();
+  render();
+  VoiceMode.speak('Lance desfeito.');
+  if (game.turn() !== human && !game.game_over()) setTimeout(() => aiMove(), 90);
+};
+
+// Inicialização
+if (!loadSaved()) {
+  human = $('color').value;
+  game = new Chess();
+}
+syncAiPremoveBtn();
+VoiceMode.syncUI();
+updateFourEvaluators(evaluateWhite(game), 'Pronto para jogar', evaluateWhite(game));
+render();
+startStockfish();
+if (game.turn() !== human && !game.game_over()) setTimeout(() => aiMove(), 140);
+</script>
+</body>
+</html>
