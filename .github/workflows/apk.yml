@@ -588,24 +588,29 @@ jobs:
                   putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
               }
 
-              private fun startListening(lang: String) {
+              private var dialogContinuous = false
+
+              private fun startListening(lang: String, continuous: Boolean) {
                   if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                       pendingLang = lang
                       askingPermission = true
                       requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_AUDIO)
                       return
                   }
-                  if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-                      // Plano B: tela de voz do sistema (precisa do app Google instalado).
+                  // Botão "Falar" (uma frase) fora do PiP, ou aparelho sem serviço de voz:
+                  // usa a tela de voz do Google, que funciona na maioria dos celulares.
+                  if ((!continuous && !inPip) || !SpeechRecognizer.isRecognitionAvailable(this)) {
+                      dialogContinuous = continuous
                       askingPermission = true
                       val ok = runCatching { startActivityForResult(speechIntent(lang), REQ_SPEECH_UI) }.isSuccess
-                      if (!ok) {
-                          askingPermission = false
+                      if (ok) return
+                      askingPermission = false
+                      if (!SpeechRecognizer.isRecognitionAvailable(this)) {
                           toast("Reconhecimento de voz indisponível. Instale/ative o app Google (Serviços de fala).")
                           js("window.__nativeSpeech && __nativeSpeech.onError('service-not-allowed')")
                           js("window.__nativeSpeech && __nativeSpeech.onEnd()")
+                          return
                       }
-                      return
                   }
                   beginRecognition(lang)
               }
@@ -619,7 +624,9 @@ jobs:
                       js("window.__nativeSpeech && __nativeSpeech.onResult(${JSONObject.quote(text)})")
                       js("window.__nativeSpeech && __nativeSpeech.onEnd()")
                   } else {
-                      js("window.__nativeSpeech && __nativeSpeech.onError('service-not-allowed')")
+                      // Cancelou a tela de voz: no modo contínuo desliga o áudio; no "Falar" só encerra.
+                      val code = if (dialogContinuous) "service-not-allowed" else "no-speech"
+                      js("window.__nativeSpeech && __nativeSpeech.onError('$code')")
                       js("window.__nativeSpeech && __nativeSpeech.onEnd()")
                   }
               }
@@ -738,7 +745,8 @@ jobs:
                       runCatching { assets.list("www/lib/stockfish")?.isNotEmpty() == true }.getOrDefault(false)
 
                   @JavascriptInterface
-                  fun startListening(lang: String) = runOnUiThread { this@MainActivity.startListening(lang) }
+                  fun startListening(lang: String, continuous: Boolean) =
+                      runOnUiThread { this@MainActivity.startListening(lang, continuous) }
 
                   @JavascriptInterface
                   fun stopListening() = runOnUiThread { stopRecognition(cancel = false) }
@@ -890,7 +898,7 @@ jobs:
                 if (current && current !== this) { try { current.abort(); } catch (e) {} }
                 current = this;
                 this._running = true;
-                AndroidBridge.startListening(this.lang || 'pt-BR');
+                AndroidBridge.startListening(this.lang || 'pt-BR', !!this.continuous);
               }
               stop() { AndroidBridge.stopListening(); }
               abort() {
@@ -1091,6 +1099,8 @@ jobs:
            "async function openPictureInPicture() {\n  if (window.AndroidBridge && AndroidBridge.enterPip) { AndroidBridge.enterPip(); return; }\n"),
           ('  function tone(freq, type, duration, gainVal = 0.08, delay = 0, slideTo = null) {\n    if (muted) return;\n',
            '  function tone(freq, type, duration, gainVal = 0.08, delay = 0, slideTo = null) {\n    if (muted) return;\n    if (window.AndroidBridge && AndroidBridge.tone) { try { AndroidBridge.tone(freq, type, duration, gainVal, delay, slideTo || 0); return; } catch (e) {} }\n'),
+          ('    VoiceMode.speak(`${spokenMove} ${poem.plain}`);', '    VoiceMode.speak(spokenMove);'),
+          ('    VoiceMode.speak(`${spokenMove} ${poem.plain}`);', '    VoiceMode.speak(spokenMove);'),
           ]
           for a,b in edits:
               if a in s: s=s.replace(a,b,1)
