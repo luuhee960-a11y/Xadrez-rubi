@@ -1,0 +1,1116 @@
+name: Gerar APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Montar projeto Android a partir do index.html
+        run: |
+          set -e
+          test -f index.html || { echo "ERRO: falta o arquivo index.html na raiz do repositorio"; exit 1; }
+          mkdir -p proj
+          cd proj
+          cat > build.gradle.kts <<'__FIM__'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          __FIM__
+          cat > settings.gradle.kts <<'__FIM__'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "XadrezRubi"
+          include(":app")
+          __FIM__
+          cat > gradle.properties <<'__FIM__'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          __FIM__
+          cat > baixar_bibliotecas_offline.py <<'__FIM__'
+          #!/usr/bin/env python3
+          """Baixa chess.js e Stockfish 19 (lite, single-thread) para dentro do app,
+          para ele funcionar 100% offline. Rode UMA vez antes de gerar o APK:
+
+              python baixar_bibliotecas_offline.py
+
+          Sem isso o app ainda funciona, mas busca as bibliotecas na internet (CDN)."""
+          import json, os, urllib.request
+
+          BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "app", "src", "main", "assets", "www", "lib")
+          os.makedirs(os.path.join(BASE, "stockfish"), exist_ok=True)
+
+          def get(url):
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  return r.read()
+
+          def save(path, data):
+              with open(path, "wb") as f:
+                  f.write(data)
+              print("ok", os.path.relpath(path, BASE), len(data) // 1024, "KB")
+
+          save(os.path.join(BASE, "chess.min.js"),
+               get("https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"))
+
+          listing = json.loads(get("https://data.jsdelivr.com/v1/package/npm/stockfish@19.0.1/flat"))
+          wanted = [f["name"] for f in listing["files"]
+                    if f["name"].startswith("/bin/") and "lite-single" in f["name"]]
+          if not wanted:
+              raise SystemExit("Arquivos lite-single nao encontrados no pacote stockfish@19.0.1")
+          for name in wanted:
+              save(os.path.join(BASE, "stockfish", os.path.basename(name)),
+                   get("https://cdn.jsdelivr.net/npm/stockfish@19.0.1" + name))
+          print("Pronto. Agora gere o APK.")
+          __FIM__
+          mkdir -p app
+          cat > app/build.gradle.kts <<'__FIM__'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.example.xadrezrubi"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.example.xadrezrubi"
+                  minSdk = 26          // PiP com botões (RemoteAction) exige Android 8.0+
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("androidx.webkit:webkit:1.11.0")
+          }
+          __FIM__
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'__FIM__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+              <!-- Necessário no Android 11+ para achar o serviço de reconhecimento de voz -->
+              <queries>
+                  <intent>
+                      <action android:name="android.speech.RecognitionService" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.intent.action.TTS_SERVICE" />
+                  </intent>
+              </queries>
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.XadrezRubi">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTask"
+                      android:supportsPictureInPicture="true"
+                      android:resizeableActivity="true"
+                      android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|uiMode">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          __FIM__
+          mkdir -p app/src/main/java/com/example/xadrezrubi
+          cat > app/src/main/java/com/example/xadrezrubi/MainActivity.kt <<'__FIM__'
+          package com.example.xadrezrubi
+
+          import android.Manifest
+          import android.app.AppOpsManager
+          import android.app.PendingIntent
+          import android.app.PictureInPictureParams
+          import android.app.RemoteAction
+          import android.content.BroadcastReceiver
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.ApplicationInfo
+          import android.content.pm.PackageManager
+          import android.content.res.Configuration
+          import android.graphics.Color
+          import android.graphics.drawable.Icon
+          import android.media.AudioAttributes
+          import android.media.AudioFormat
+          import android.media.AudioTrack
+          import android.os.Handler
+          import android.os.Looper
+          import android.speech.tts.TextToSpeech
+          import android.speech.tts.UtteranceProgressListener
+          import java.util.Locale
+          import java.util.concurrent.Executors
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.Process
+          import android.provider.Settings
+          import androidx.appcompat.app.AlertDialog
+          import android.speech.RecognitionListener
+          import android.speech.RecognizerIntent
+          import android.speech.SpeechRecognizer
+          import android.util.Rational
+          import android.widget.Toast
+          import android.webkit.JavascriptInterface
+          import android.webkit.WebResourceRequest
+          import android.webkit.WebResourceResponse
+          import android.webkit.WebSettings
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.content.ContextCompat
+          import androidx.lifecycle.Lifecycle
+          import androidx.webkit.WebViewAssetLoader
+          import org.json.JSONObject
+
+          class MainActivity : AppCompatActivity() {
+
+              private lateinit var webView: WebView
+
+              private var soundMuted = false
+              private var inPip = false
+              private var askingPermission = false
+
+              private var recognizer: SpeechRecognizer? = null
+              private var pendingLang: String? = null
+
+              private var tts: TextToSpeech? = null
+              private var ttsReady = false
+              private var speechFailures = 0
+              private val audioExec = Executors.newSingleThreadExecutor()
+              private val mainHandler = Handler(Looper.getMainLooper())
+
+              private val soundReceiver = object : BroadcastReceiver() {
+                  override fun onReceive(context: Context?, intent: Intent?) {
+                      when (intent?.action) {
+                          ACTION_TOGGLE_SOUND ->
+                              js("document.getElementById('muteBtn') && document.getElementById('muteBtn').click()")
+                          ACTION_MIC ->
+                              js("try { VoiceMode.listenOnce(); } catch (e) {}")
+                          ACTION_UNDO ->
+                              js("document.getElementById('undo') && document.getElementById('undo').click()")
+                      }
+                  }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  val pipFilter = android.content.IntentFilter().apply {
+                      addAction(ACTION_TOGGLE_SOUND)
+                      addAction(ACTION_MIC)
+                      addAction(ACTION_UNDO)
+                  }
+                  ContextCompat.registerReceiver(
+                      this, soundReceiver, pipFilter,
+                      ContextCompat.RECEIVER_NOT_EXPORTED
+                  )
+
+                  initTts()
+
+                  // O app web é servido por https://appassets.androidplatform.net/assets/...
+                  // (origem https "de verdade": Web Workers, localStorage e áudio funcionam).
+                  val assetLoader = WebViewAssetLoader.Builder()
+                      .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+                      .build()
+
+                  webView = WebView(this).apply {
+                      setBackgroundColor(Color.parseColor("#09090D"))
+                      settings.apply {
+                          javaScriptEnabled = true
+                          domStorageEnabled = true // autosave da partida (localStorage)
+                          mediaPlaybackRequiresUserGesture = false // efeitos sonoros / voz da IA
+                          allowFileAccess = false
+                          allowContentAccess = false
+                          cacheMode = WebSettings.LOAD_DEFAULT
+                      }
+                      webViewClient = object : WebViewClient() {
+                          override fun shouldInterceptRequest(
+                              view: WebView, request: WebResourceRequest
+                          ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+
+                          override fun shouldOverrideUrlLoading(
+                              view: WebView, request: WebResourceRequest
+                          ): Boolean {
+                              if (request.url.host == WebViewAssetLoader.DEFAULT_DOMAIN) return false
+                              runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+                              return true
+                          }
+
+                          override fun onPageFinished(view: WebView, url: String?) {
+                              if (inPip) js("window.setNativePip && setNativePip(true)")
+                          }
+                      }
+                      addJavascriptInterface(Bridge(), "AndroidBridge")
+                  }
+                  if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                      WebView.setWebContentsDebuggingEnabled(true) // chrome://inspect
+                  }
+                  setContentView(webView)
+
+                  if (savedInstanceState == null) webView.loadUrl(START_URL) else webView.restoreState(savedInstanceState)
+
+                  updatePipParams() // arma o "auto-enter" do PiP no Android 12+
+
+                  askStartupPermissions()
+              }
+
+              // ------------------------------------------------- Permissões na abertura
+
+              /** Pede o microfone logo na primeira abertura; depois confere o PiP. */
+              private fun askStartupPermissions() {
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                      askingPermission = true
+                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_AUDIO)
+                  } else {
+                      checkPipPermission(firstTimeOnly = true)
+                  }
+              }
+
+              /** O PiP do Android é uma permissão especial ("Picture-in-picture") por app. */
+              private fun pipAllowed(): Boolean = runCatching {
+                  val ops = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+                  val mode = ops.checkOpNoThrow("android:picture_in_picture", Process.myUid(), packageName)
+                  mode == AppOpsManager.MODE_ALLOWED || mode == AppOpsManager.MODE_DEFAULT
+              }.getOrDefault(true)
+
+              private fun checkPipPermission(firstTimeOnly: Boolean): Boolean {
+                  if (pipAllowed()) return true
+                  val prefs = getSharedPreferences("xadrez", Context.MODE_PRIVATE)
+                  if (firstTimeOnly && prefs.getBoolean("pip_asked", false)) return false
+                  prefs.edit().putBoolean("pip_asked", true).apply()
+                  AlertDialog.Builder(this)
+                      .setTitle(R.string.pip_perm_title)
+                      .setMessage(R.string.pip_perm_msg)
+                      .setPositiveButton(R.string.pip_perm_open) { _, _ -> openPipSettings() }
+                      .setNegativeButton(R.string.pip_perm_later, null)
+                      .show()
+                  return false
+              }
+
+              private fun openPipSettings() {
+                  val pkg = Uri.parse("package:$packageName")
+                  val tries = listOf(
+                      Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS", pkg),
+                      Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
+                  )
+                  for (i in tries) if (runCatching { startActivity(i) }.isSuccess) return
+              }
+
+              override fun onSaveInstanceState(outState: Bundle) {
+                  super.onSaveInstanceState(outState)
+                  webView.saveState(outState)
+              }
+
+              override fun onDestroy() {
+                  runCatching { unregisterReceiver(soundReceiver) }
+                  recognizer?.destroy()
+                  recognizer = null
+                  runCatching { tts?.stop(); tts?.shutdown() }
+                  tts = null
+                  audioExec.shutdown()
+                  webView.destroy()
+                  super.onDestroy()
+              }
+
+              // ------------------------------------------------------------------ PiP
+
+              // Android 8–11: entra em PiP ao apertar Home. No 12+ o auto-enter cuida disso.
+              override fun onUserLeaveHint() {
+                  super.onUserLeaveHint()
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !askingPermission) enterPipNow()
+              }
+
+              override fun onPictureInPictureModeChanged(
+                  isInPictureInPictureMode: Boolean,
+                  newConfig: Configuration
+              ) {
+                  super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+                  inPip = isInPictureInPictureMode
+                  js("window.setNativePip && setNativePip($isInPictureInPictureMode)")
+                  // Usuário fechou a janelinha (X): encerra o app em vez de deixá-lo "preso" em segundo plano.
+                  if (!isInPictureInPictureMode && lifecycle.currentState == Lifecycle.State.CREATED) {
+                      finishAndRemoveTask()
+                  }
+              }
+
+              private fun buildPipParams(): PictureInPictureParams {
+                  val pending = PendingIntent.getBroadcast(
+                      this, 101,
+                      Intent(ACTION_TOGGLE_SOUND).setPackage(packageName),
+                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                  )
+                  val action = RemoteAction(
+                      Icon.createWithResource(
+                          this, if (soundMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_on
+                      ),
+                      getString(if (soundMuted) R.string.pip_unmute else R.string.pip_mute),
+                      getString(R.string.pip_toggle_sound),
+                      pending
+                  )
+                  val micAction = RemoteAction(
+                      Icon.createWithResource(this, R.drawable.ic_mic),
+                      getString(R.string.pip_mic),
+                      getString(R.string.pip_mic),
+                      PendingIntent.getBroadcast(
+                          this, 102,
+                          Intent(ACTION_MIC).setPackage(packageName),
+                          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                      )
+                  )
+                  val undoAction = RemoteAction(
+                      Icon.createWithResource(this, R.drawable.ic_undo),
+                      getString(R.string.pip_undo),
+                      getString(R.string.pip_undo),
+                      PendingIntent.getBroadcast(
+                          this, 103,
+                          Intent(ACTION_UNDO).setPackage(packageName),
+                          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                      )
+                  )
+                  val builder = PictureInPictureParams.Builder()
+                      .setAspectRatio(Rational(1, 1))
+                      .setActions(listOf(micAction, undoAction, action))
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(true)
+                  return builder.build()
+              }
+
+              private fun updatePipParams() {
+                  runCatching { setPictureInPictureParams(buildPipParams()) }
+              }
+
+              private fun enterPipNow() {
+                  if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+                  if (!checkPipPermission(firstTimeOnly = false)) return
+                  runCatching { enterPictureInPictureMode(buildPipParams()) }
+              }
+
+              // ------------------------------------------- Voz da IA (TextToSpeech nativo)
+
+              private fun initTts() {
+                  tts = TextToSpeech(applicationContext) { status ->
+                      val t = tts
+                      if (status != TextToSpeech.SUCCESS || t == null) {
+                          toast("Voz da IA indisponível neste celular. Instale/ative os \"Serviços de fala do Google\".")
+                      } else {
+                          var r = t.setLanguage(Locale("pt", "BR"))
+                          var ok = !(r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
+                          if (!ok) {
+                              r = t.setLanguage(Locale("pt"))
+                              ok = !(r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
+                          }
+                          if (!ok) {
+                              toast("Sem voz em português. Em Configurações > Texto para fala, baixe o português do Brasil.")
+                          }
+                          t.setAudioAttributes(
+                              AudioAttributes.Builder()
+                                  .setUsage(AudioAttributes.USAGE_MEDIA)
+                                  .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                  .build()
+                          )
+                          t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                              override fun onStart(utteranceId: String?) {
+                                  js("window.__nativeTts && __nativeTts.onStart('$utteranceId')")
+                              }
+
+                              override fun onDone(utteranceId: String?) {
+                                  js("window.__nativeTts && __nativeTts.onEnd('$utteranceId')")
+                              }
+
+                              @Deprecated("Deprecated in Java")
+                              override fun onError(utteranceId: String?) {
+                                  js("window.__nativeTts && __nativeTts.onError('$utteranceId')")
+                              }
+
+                              override fun onError(utteranceId: String?, errorCode: Int) {
+                                  js("window.__nativeTts && __nativeTts.onError('$utteranceId')")
+                              }
+                          })
+                          ttsReady = true
+                      }
+                  }
+              }
+
+              private fun speakNative(text: String, id: String, rate: Float, pitch: Float) {
+                  val t = tts
+                  if (t == null || !ttsReady) {
+                      js("window.__nativeTts && __nativeTts.onError('$id')")
+                      return
+                  }
+                  t.setSpeechRate(rate)
+                  t.setPitch(pitch)
+                  val res = t.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+                  if (res != TextToSpeech.SUCCESS) {
+                      js("window.__nativeTts && __nativeTts.onError('$id')")
+                  }
+              }
+
+              // ------------------------------------- Efeitos sonoros (sintetizados no Android)
+
+              private fun playTone(
+                  freq: Double, type: String, dur: Double, gainVal: Double, delay: Double, slideTo: Double
+              ) {
+                  audioExec.execute {
+                      runCatching {
+                          val sr = 22050
+                          val d = if (dur < 0.03) 0.03 else dur
+                          val delaySamples = (delay * sr).toInt()
+                          val n = ((d + 0.01) * sr).toInt()
+                          val total = delaySamples + n
+                          val buf = ShortArray(total)
+                          val g = (gainVal * 3.0).coerceIn(0.02, 0.9)
+                          var phase = 0.0
+                          for (i in 0 until n) {
+                              val t = i.toDouble() / sr
+                              val f = if (slideTo > 0.0) freq * Math.pow(slideTo / freq, (t / d).coerceIn(0.0, 1.0)) else freq
+                              phase += 2.0 * Math.PI * f / sr
+                              val w = when (type) {
+                                  "triangle" -> (2.0 / Math.PI) * Math.asin(Math.sin(phase))
+                                  "square" -> if (Math.sin(phase) >= 0.0) 1.0 else -1.0
+                                  "sawtooth" -> 2.0 * ((phase / (2.0 * Math.PI)) % 1.0) - 1.0
+                                  else -> Math.sin(phase)
+                              }
+                              val env = if (t < 0.012) {
+                                  g * (t / 0.012)
+                              } else {
+                                  g * Math.pow(0.001, ((t - 0.012) / (d - 0.012)).coerceIn(0.0, 1.0))
+                              }
+                              buf[delaySamples + i] = (w * env * 32767.0).toInt().coerceIn(-32767, 32767).toShort()
+                          }
+                          val track = AudioTrack.Builder()
+                              .setAudioAttributes(
+                                  AudioAttributes.Builder()
+                                      .setUsage(AudioAttributes.USAGE_MEDIA)
+                                      .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                      .build()
+                              )
+                              .setAudioFormat(
+                                  AudioFormat.Builder()
+                                      .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                      .setSampleRate(sr)
+                                      .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                      .build()
+                              )
+                              .setBufferSizeInBytes(total * 2)
+                              .setTransferMode(AudioTrack.MODE_STATIC)
+                              .build()
+                          track.write(buf, 0, total)
+                          track.play()
+                          val ms = (total * 1000L / sr) + 300L
+                          mainHandler.postDelayed({ runCatching { track.release() } }, ms)
+                      }
+                  }
+              }
+
+              // ------------------------------------------------------- Voz (pt-BR)
+
+              private fun toast(msg: String) {
+                  runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+              }
+
+              private fun speechErrorName(e: Int): String = when (e) {
+                  1 -> "rede (tempo esgotado)"
+                  2 -> "rede"
+                  3 -> "gravação de áudio"
+                  4 -> "servidor de voz"
+                  5 -> "cliente"
+                  6 -> "tempo esgotado"
+                  7 -> "não entendi"
+                  8 -> "reconhecedor ocupado"
+                  9 -> "sem permissão do serviço de voz"
+                  10 -> "muitos pedidos"
+                  11 -> "serviço de voz desconectado"
+                  12 -> "idioma não suportado"
+                  13 -> "idioma indisponível"
+                  else -> "código $e"
+              }
+
+              private fun speechIntent(lang: String) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                  putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                  putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+                  putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                  putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                  putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+              }
+
+              private fun startListening(lang: String) {
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                      pendingLang = lang
+                      askingPermission = true
+                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_AUDIO)
+                      return
+                  }
+                  if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                      // Plano B: tela de voz do sistema (precisa do app Google instalado).
+                      askingPermission = true
+                      val ok = runCatching { startActivityForResult(speechIntent(lang), REQ_SPEECH_UI) }.isSuccess
+                      if (!ok) {
+                          askingPermission = false
+                          toast("Reconhecimento de voz indisponível. Instale/ative o app Google (Serviços de fala).")
+                          js("window.__nativeSpeech && __nativeSpeech.onError('service-not-allowed')")
+                          js("window.__nativeSpeech && __nativeSpeech.onEnd()")
+                      }
+                      return
+                  }
+                  beginRecognition(lang)
+              }
+
+              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                  super.onActivityResult(requestCode, resultCode, data)
+                  if (requestCode != REQ_SPEECH_UI) return
+                  askingPermission = false
+                  val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+                  if (resultCode == RESULT_OK && text.isNotBlank()) {
+                      js("window.__nativeSpeech && __nativeSpeech.onResult(${JSONObject.quote(text)})")
+                      js("window.__nativeSpeech && __nativeSpeech.onEnd()")
+                  } else {
+                      js("window.__nativeSpeech && __nativeSpeech.onError('service-not-allowed')")
+                      js("window.__nativeSpeech && __nativeSpeech.onEnd()")
+                  }
+              }
+
+              override fun onRequestPermissionsResult(
+                  requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+              ) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+                  if (requestCode != REQ_AUDIO) return
+                  askingPermission = false
+                  val lang = pendingLang
+                  pendingLang = null
+                  val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+                  if (lang == null) { // pedido feito na abertura do app
+                      checkPipPermission(firstTimeOnly = true)
+                      return
+                  }
+                  if (granted) {
+                      beginRecognition(lang)
+                  } else {
+                      js("window.__nativeSpeech && __nativeSpeech.onError('not-allowed')")
+                      js("window.__nativeSpeech && __nativeSpeech.onEnd()")
+                  }
+              }
+
+              private fun beginRecognition(lang: String) {
+                  recognizer?.destroy()
+                  val r = SpeechRecognizer.createSpeechRecognizer(this)
+                  recognizer = r
+                  r.setRecognitionListener(object : RecognitionListener {
+                      override fun onReadyForSpeech(params: Bundle?) {
+                          js("window.__nativeSpeech && __nativeSpeech.onStart()")
+                      }
+
+                      override fun onResults(results: Bundle?) {
+                          speechFailures = 0
+                          val text = results
+                              ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                              ?.firstOrNull().orEmpty()
+                          if (text.isNotBlank()) {
+                              js("window.__nativeSpeech && __nativeSpeech.onResult(${JSONObject.quote(text)})")
+                          }
+                          js("window.__nativeSpeech && __nativeSpeech.onEnd()")
+                      }
+
+                      override fun onError(error: Int) {
+                          var code = when (error) {
+                              SpeechRecognizer.ERROR_NO_MATCH,
+                              SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "no-speech"
+                              SpeechRecognizer.ERROR_AUDIO -> "audio-capture"
+                              SpeechRecognizer.ERROR_NETWORK,
+                              SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "network"
+                              else -> "aborted"
+                          }
+                          if (code != "no-speech") {
+                              speechFailures++
+                              toast("Microfone: " + speechErrorName(error))
+                              // Depois de 3 falhas seguidas, desliga o "Meu Áudio" em vez de ficar tentando.
+                              if (speechFailures >= 3) {
+                                  speechFailures = 0
+                                  code = "service-not-allowed"
+                              }
+                          }
+                          js("window.__nativeSpeech && __nativeSpeech.onError('$code')")
+                          js("window.__nativeSpeech && __nativeSpeech.onEnd()")
+                      }
+
+                      override fun onBeginningOfSpeech() {}
+                      override fun onRmsChanged(rmsdB: Float) {}
+                      override fun onBufferReceived(buffer: ByteArray?) {}
+                      override fun onEndOfSpeech() {}
+                      override fun onPartialResults(partialResults: Bundle?) {}
+                      override fun onEvent(eventType: Int, params: Bundle?) {}
+                  })
+                  r.startListening(speechIntent(lang))
+              }
+
+              private fun stopRecognition(cancel: Boolean) {
+                  recognizer?.let {
+                      if (cancel) it.cancel() else it.stopListening()
+                  }
+              }
+
+              // ------------------------------------------------------------ Ponte JS
+
+              private fun js(script: String) {
+                  runOnUiThread { if (::webView.isInitialized) webView.evaluateJavascript(script, null) }
+              }
+
+              /** Métodos chamados pelo JavaScript (rodam em thread própria do WebView). */
+              private inner class Bridge {
+                  @JavascriptInterface
+                  fun enterPip() = runOnUiThread { enterPipNow() }
+
+                  @JavascriptInterface
+                  fun onSoundState(muted: Boolean) = runOnUiThread {
+                      soundMuted = muted
+                      updatePipParams() // troca o ícone 🔊/🔇 no controle da janelinha
+                  }
+
+                  @JavascriptInterface
+                  fun tone(freq: Double, type: String, dur: Double, gain: Double, delay: Double, slideTo: Double) {
+                      playTone(freq, type, dur, gain, delay, slideTo)
+                  }
+
+                  @JavascriptInterface
+                  fun speak(text: String, id: String, rate: Double, pitch: Double) = runOnUiThread {
+                      speakNative(text, id, rate.toFloat(), pitch.toFloat())
+                  }
+
+                  @JavascriptInterface
+                  fun stopSpeaking() = runOnUiThread { runCatching { tts?.stop() } }
+
+                  @JavascriptInterface
+                  fun hasLocalStockfish(): Boolean =
+                      runCatching { assets.list("www/lib/stockfish")?.isNotEmpty() == true }.getOrDefault(false)
+
+                  @JavascriptInterface
+                  fun startListening(lang: String) = runOnUiThread { this@MainActivity.startListening(lang) }
+
+                  @JavascriptInterface
+                  fun stopListening() = runOnUiThread { stopRecognition(cancel = false) }
+
+                  @JavascriptInterface
+                  fun cancelListening() = runOnUiThread { stopRecognition(cancel = true) }
+              }
+
+              companion object {
+                  private const val START_URL =
+                      "https://${WebViewAssetLoader.DEFAULT_DOMAIN}/assets/www/index.html"
+                  private const val ACTION_TOGGLE_SOUND = "com.example.xadrezrubi.ACTION_TOGGLE_SOUND"
+                  private const val ACTION_MIC = "com.example.xadrezrubi.ACTION_MIC"
+                  private const val ACTION_UNDO = "com.example.xadrezrubi.ACTION_UNDO"
+                  private const val REQ_AUDIO = 7
+                  private const val REQ_SPEECH_UI = 8
+              }
+          }
+          __FIM__
+          mkdir -p app/src/main/assets/www
+          cat > app/src/main/assets/www/android-bridge.js <<'__FIM__'
+          /* Ponte entre o app web e o app Android (WebView).
+             Só faz algo quando a interface nativa "AndroidBridge" existe. */
+          (function () {
+            'use strict';
+            if (!window.AndroidBridge) return;
+
+            const root = document.documentElement;
+            root.classList.add('android-app');
+
+            // ---- CSS específico do Android + modo PiP -------------------------------
+            const css = document.createElement('style');
+            css.textContent = `
+              .android-app #installAppBtn{display:none!important}
+              body.native-pip{padding:0;margin:0;overflow:hidden;background:#09090d}
+              body.native-pip main,
+              body.native-pip #pipFallback{display:none!important}
+              #nativePipHost{
+                position:fixed;inset:0;z-index:99999;box-sizing:border-box;
+                display:flex;flex-direction:column;gap:5px;padding:5px;
+                background:#09090d;
+              }
+              #nativePipHost .np-top{display:flex;align-items:center;gap:6px}
+              #nativePipHost .np-snd{font-size:13px;line-height:1;flex:none}
+              #nativePipHost .wdl-bar-wrap{margin-top:0;flex:1;height:16px}
+              #nativePipHost .wdl-white,#nativePipHost .wdl-black{font-size:9.5px}
+              #nativePipHost .board-shell{
+                padding:3px;border-radius:8px;box-shadow:none;
+                width:min(100%, calc(100vh - 34px));align-self:center;flex:none;
+              }
+            `;
+            document.head.appendChild(css);
+
+            // ---- Voz da IA nativa (o WebView não tem speechSynthesis) ----------------
+            let pipActive = false;
+            let ttsSeq = 0;
+            const ttsPending = {};
+            class NativeUtterance {
+              constructor(text) {
+                this.text = String(text == null ? '' : text);
+                this.lang = 'pt-BR';
+                this.voice = null;
+                this.rate = 1;
+                this.pitch = 1;
+                this.volume = 1;
+                this.onstart = null;
+                this.onend = null;
+                this.onerror = null;
+              }
+            }
+            window.SpeechSynthesisUtterance = NativeUtterance;
+            const synthShim = {
+              speaking: false, pending: false, paused: false, onvoiceschanged: null,
+              getVoices() { return []; },
+              speak(u) {
+                const id = String(++ttsSeq);
+                ttsPending[id] = u;
+                try {
+                  AndroidBridge.speak(u.text, id, u.rate || 1, u.pitch || 1);
+                } catch (e) {
+                  delete ttsPending[id];
+                  if (u.onerror) u.onerror({ error: 'synthesis-failed' });
+                }
+              },
+              cancel() {
+                for (const k in ttsPending) delete ttsPending[k];
+                try { AndroidBridge.stopSpeaking(); } catch (e) {}
+              },
+              pause() {}, resume() {},
+              addEventListener() {}, removeEventListener() {}
+            };
+            try {
+              Object.defineProperty(window, 'speechSynthesis', { value: synthShim, configurable: true, writable: true });
+            } catch (e) {
+              window.speechSynthesis = synthShim;
+            }
+
+            // No PiP: depois que a IA fala, escuta sua jogada sozinho.
+            function afterSpeech() {
+              if (!pipActive) return;
+              setTimeout(function () {
+                try {
+                  if (pipActive && game.turn() === human && !thinking && !game.game_over()) {
+                    VoiceMode.listenOnce();
+                  }
+                } catch (e) {}
+              }, 900);
+            }
+
+            window.__nativeTts = {
+              onStart(id) {
+                const u = ttsPending[id];
+                if (u && u.onstart) u.onstart({});
+              },
+              onEnd(id) {
+                const u = ttsPending[id];
+                if (!u) return;
+                delete ttsPending[id];
+                if (u.onend) u.onend({});
+                afterSpeech();
+              },
+              onError(id) {
+                const u = ttsPending[id];
+                if (!u) return;
+                delete ttsPending[id];
+                if (u.onerror) u.onerror({ error: 'synthesis-failed' });
+              }
+            };
+
+            // ---- Stockfish local (se a pasta lib/stockfish existir no APK) -----------
+            try {
+              if (AndroidBridge.hasLocalStockfish()) {
+                window.RUBI_SF_BASE = location.origin + '/assets/www/lib/stockfish/';
+              }
+            } catch (e) {}
+
+            // ---- Reconhecimento de voz nativo (WebView não tem webkitSpeechRecognition)
+            let current = null;
+            class NativeSpeechRecognition {
+              constructor() {
+                this.lang = 'pt-BR';
+                this.continuous = false;
+                this.interimResults = false;
+                this.maxAlternatives = 1;
+                this.onstart = this.onresult = this.onerror = this.onend = null;
+                this._running = false;
+              }
+              start() {
+                if (current && current !== this) { try { current.abort(); } catch (e) {} }
+                current = this;
+                this._running = true;
+                AndroidBridge.startListening(this.lang || 'pt-BR');
+              }
+              stop() { AndroidBridge.stopListening(); }
+              abort() {
+                if (!this._running) return;
+                this._running = false;
+                AndroidBridge.cancelListening();
+                const self = this;
+                setTimeout(function () {
+                  if (self.onerror) self.onerror({ error: 'aborted' });
+                  if (self.onend) self.onend({});
+                }, 0);
+              }
+            }
+            window.SpeechRecognition = window.webkitSpeechRecognition = NativeSpeechRecognition;
+
+            window.__nativeSpeech = {
+              onStart() {
+                if (current && current._running && current.onstart) current.onstart({});
+              },
+              onResult(text) {
+                const r = current;
+                if (r && r._running && r.onresult) {
+                  r.onresult({ resultIndex: 0, results: [[{ transcript: text, confidence: 1 }]] });
+                }
+              },
+              onError(code) {
+                const r = current;
+                if (r && r._running && r.onerror) r.onerror({ error: code });
+              },
+              onEnd() {
+                const r = current;
+                if (r && r._running) {
+                  r._running = false;
+                  if (r.onend) r.onend({});
+                }
+              }
+            };
+
+            // ---- Estado do som -> botão de áudio na janela PiP ----------------------
+            function soundMuted() {
+              const b = document.getElementById('muteBtn');
+              return !!b && /OFF/i.test(b.textContent);
+            }
+            function reportSound() {
+              const muted = soundMuted();
+              try { AndroidBridge.onSoundState(muted); } catch (e) {}
+              const el = document.getElementById('npSnd');
+              if (el) el.textContent = muted ? '🔇' : '🔊';
+            }
+            window.addEventListener('DOMContentLoaded', function () {
+              const b = document.getElementById('muteBtn');
+              if (b) new MutationObserver(reportSound).observe(b, { childList: true, characterData: true, subtree: true });
+              reportSound();
+            });
+
+            // ---- Modo PiP: só barra de vantagem + tabuleiro --------------------------
+            let host = null;
+            const moved = [];
+            function relocate(el, parent) {
+              const ph = document.createComment('pip-placeholder');
+              el.parentNode.replaceChild(ph, el);
+              moved.push([el, ph]);
+              parent.appendChild(el);
+            }
+            window.setNativePip = function (on) {
+              pipActive = !!on;
+              if (on) afterSpeech();
+              const body = document.body;
+              if (!body) return;
+              if (on && !host) {
+                const bar = document.querySelector('.wdl-bar-wrap');
+                const board = document.querySelector('.board-shell');
+                if (!bar || !board) return;
+                host = document.createElement('div');
+                host.id = 'nativePipHost';
+                const top = document.createElement('div');
+                top.className = 'np-top';
+                const snd = document.createElement('span');
+                snd.className = 'np-snd';
+                snd.id = 'npSnd';
+                snd.textContent = soundMuted() ? '🔇' : '🔊';
+                top.appendChild(snd);
+                host.appendChild(top);
+                body.appendChild(host);
+                relocate(bar, top);
+                relocate(board, host);
+                body.classList.add('native-pip');
+              } else if (!on && host) {
+                while (moved.length) {
+                  const pair = moved.pop();
+                  pair[1].parentNode.replaceChild(pair[0], pair[1]);
+                }
+                host.remove();
+                host = null;
+                document.body.classList.remove('native-pip');
+              }
+            };
+          })();
+          __FIM__
+          mkdir -p app/src/main/assets/www
+          cat > app/src/main/assets/www/icon.svg <<'__FIM__'
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+            <rect width="512" height="512" rx="112" fill="#09090d"/>
+            <circle cx="256" cy="256" r="210" fill="#b91c35"/>
+            <circle cx="256" cy="256" r="185" fill="none" stroke="#fda4af" stroke-width="8" opacity="0.55"/>
+            <text x="256" y="345" font-size="260" text-anchor="middle" fill="#ffffff" font-family="serif">♛</text>
+          </svg>
+          __FIM__
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'__FIM__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/fundo"/>
+              <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+          </adaptive-icon>
+          __FIM__
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/strings.xml <<'__FIM__'
+          <resources>
+              <string name="app_name">Xadrez Rubi</string>
+              <string name="pip_mute">Mutar</string>
+              <string name="pip_unmute">Ativar som</string>
+              <string name="pip_toggle_sound">Alternar som</string>
+              <string name="pip_mic">Falar lance</string>
+              <string name="pip_undo">Desfazer</string>
+              <string name="pip_perm_title">Ativar janela flutuante</string>
+              <string name="pip_perm_msg">Para o tabuleiro flutuar sobre outros apps (picture-in-picture), ative \"Picture-in-picture\" para o Xadrez Rubi na tela que vai abrir.</string>
+              <string name="pip_perm_open">Abrir configurações</string>
+              <string name="pip_perm_later">Agora não</string>
+          </resources>
+          __FIM__
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/themes.xml <<'__FIM__'
+          <resources>
+              <style name="Theme.XadrezRubi" parent="Theme.AppCompat.DayNight.NoActionBar">
+                  <item name="android:windowBackground">@color/fundo</item>
+                  <item name="android:statusBarColor">@color/fundo</item>
+                  <item name="android:navigationBarColor">@color/fundo</item>
+                  <item name="android:windowLightStatusBar">false</item>
+              </style>
+              <color name="fundo">#FF09090D</color>
+              <color name="rubi">#FFB91C35</color>
+          </resources>
+          __FIM__
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_launcher_foreground.xml <<'__FIM__'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#FFB91C35"
+                  android:pathData="M54,54m-34,0a34,34 0,1 1,68 0a34,34 0,1 1,-68 0"/>
+              <path android:fillColor="#FFFFFFFF"
+                  android:pathData="M33,72L37,44L47,58L54,38L61,58L71,44L75,72Z"/>
+              <path android:fillColor="#FFFFFFFF"
+                  android:pathData="M35,75h38v5h-38z"/>
+          </vector>
+          __FIM__
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_volume_on.xml <<'__FIM__'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF"
+                  android:pathData="M3,9v6h4l5,5V4L7,9H3zM16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v8.05c1.48,-0.73 2.5,-2.25 2.5,-4.02zM14,3.23v2.06c2.89,0.86 5,3.54 5,6.71s-2.11,5.85 -5,6.71v2.06c4.01,-0.91 7,-4.49 7,-8.77s-2.99,-7.86 -7,-8.77z"/>
+          </vector>
+          __FIM__
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_volume_off.xml <<'__FIM__'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF"
+                  android:pathData="M16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v2.21l2.45,2.45c0.03,-0.2 0.05,-0.41 0.05,-0.63zM19,12c0,0.94 -0.2,1.82 -0.54,2.64l1.51,1.51C20.63,14.91 21,13.5 21,12c0,-4.28 -2.99,-7.86 -7,-8.77v2.06c2.89,0.86 5,3.54 5,6.71zM4.27,3L3,4.27 7.73,9H3v6h4l5,5v-6.73l4.25,4.25c-0.67,0.52 -1.42,0.93 -2.25,1.18v2.06c1.38,-0.31 2.63,-0.95 3.69,-1.81L19.73,21 21,19.73l-9,-9L4.27,3zM12,4L9.91,6.09 12,8.18V4z"/>
+          </vector>
+          __FIM__
+          cat > app/src/main/res/drawable/ic_mic.xml <<'__FIM__'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF"
+                  android:pathData="M12,14c1.66,0 2.99,-1.34 2.99,-3L15,5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11L5,11c0,3.41 2.72,6.23 6,6.72L11,21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z"/>
+          </vector>
+          __FIM__
+          cat > app/src/main/res/drawable/ic_undo.xml <<'__FIM__'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF"
+                  android:pathData="M12.5,8c-2.65,0 -5.05,0.99 -6.9,2.6L2,7v9h9l-3.62,-3.62c1.39,-1.16 3.16,-1.88 5.12,-1.88 3.54,0 6.55,2.31 7.6,5.5l2.37,-0.78C21.08,11.03 17.15,8 12.5,8z"/>
+          </vector>
+          __FIM__
+          cat > patch_html.py <<'__FIM__'
+          p='app/src/main/assets/www/index.html'
+          s=open(p,encoding='utf-8').read()
+          if 'android-bridge.js' in s:
+              raise SystemExit(0)
+          edits=[
+          ('<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>',
+           '<script src="lib/chess.min.js"></script>\n<script>if (typeof Chess === \'undefined\') document.write(\'<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"><\\/script>\');</script>\n<script src="android-bridge.js"></script>'),
+          ("const SF_BASE = 'https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/';",
+           "const SF_BASE = window.RUBI_SF_BASE || 'https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/';"),
+          ("async function openPictureInPicture() {\n",
+           "async function openPictureInPicture() {\n  if (window.AndroidBridge && AndroidBridge.enterPip) { AndroidBridge.enterPip(); return; }\n"),
+          ('  function tone(freq, type, duration, gainVal = 0.08, delay = 0, slideTo = null) {\n    if (muted) return;\n',
+           '  function tone(freq, type, duration, gainVal = 0.08, delay = 0, slideTo = null) {\n    if (muted) return;\n    if (window.AndroidBridge && AndroidBridge.tone) { try { AndroidBridge.tone(freq, type, duration, gainVal, delay, slideTo || 0); return; } catch (e) {} }\n'),
+          ]
+          for a,b in edits:
+              if a in s: s=s.replace(a,b,1)
+              else: print('AVISO: trecho nao encontrado:', a[:50])
+          open(p,'w',encoding='utf-8').write(s)
+          __FIM__
+          mkdir -p app/src/main/assets/www
+          cp ../index.html app/src/main/assets/www/index.html
+          python3 patch_html.py
+          python3 baixar_bibliotecas_offline.py || echo "Download offline falhou, seguindo sem ele"
+      - name: Compilar APK
+        working-directory: proj
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XadrezRubi-apk
+          path: proj/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publicar em Releases (link fixo)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp proj/app/build/outputs/apk/debug/app-debug.apk XadrezRubi.apk
+          gh release create "v${{ github.run_number }}" XadrezRubi.apk --title "Xadrez Rubi v${{ github.run_number }}" --notes "APK para instalar no Android" --latest
